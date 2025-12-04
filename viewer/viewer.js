@@ -6,6 +6,13 @@ let cropBox = null;
 let cropControls = null;
 let cropActive = false;
 
+let measureMode = false;
+let measurePoints = [];
+let measureMarkers = [];
+let measureLine = null;
+let scaleFactor = 1;  // до калібрування 1 модельна одиниця = 1 мм (або просто units)
+
+
 
 const container = document.getElementById('canvas-container');
 const fileInput = document.getElementById('file-input');
@@ -102,6 +109,8 @@ function init() {
     document.getElementById("crop-apply").onclick = () => applyCrop();
     document.getElementById("crop-move").onclick = () => setCropMode("translate");
 document.getElementById("crop-scale").onclick = () => setCropMode("scale");
+document.getElementById("btnMeasure").onclick = startMeasure;
+
 
 
 
@@ -728,12 +737,230 @@ function saveAsGLB() {
     );
 }
 
+/* -----------------------------------------------------------
+   RULER TOOL
+------------------------------------------------------------*/
+function createCrossMarker(size = 1, color = 0xff3333) {
+    const group = new THREE.Group();
+
+    const mat = new THREE.LineBasicMaterial({
+        color: color,
+        linewidth: 2,
+        depthTest: false,
+        transparent: true
+    });
+
+    const half = size * 0.5;
+
+    // X
+    {
+        const pos = new Float32Array([
+            -half, 0, 0,
+             half, 0, 0
+        ]);
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        const line = new THREE.Line(geom, mat);
+        group.add(line);
+    }
+
+    // Y
+    {
+        const pos = new Float32Array([
+            0, -half, 0,
+            0,  half, 0
+        ]);
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        const line = new THREE.Line(geom, mat);
+        group.add(line);
+    }
+
+    // Z
+    {
+        const pos = new Float32Array([
+            0, 0, -half,
+            0, 0,  half
+        ]);
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        const line = new THREE.Line(geom, mat);
+        group.add(line);
+    }
+
+    return group;
+}
+
+
+function startMeasure() {
+    measureMode = true;
+    measurePoints = [];
+    
+    // видаляємо старі маркери, якщо були
+    measureMarkers.forEach(m => scene.remove(m));
+    measureMarkers = [];
+
+    setStatus("Оберіть дві точки на моделі");
+}
+
+window.addEventListener("pointerdown", onMeasureClick, false);
+
+function onMeasureClick(event) {
+    if (!measureMode || !currentObj) return;
+
+    const rect = renderer.domElement.getBoundingClientRect();
+    const mouse = new THREE.Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(mouse, camera);
+    const hits = raycaster.intersectObject(currentObj, true);
+
+    if (hits.length === 0) return;
+
+    const point = hits[0].point.clone();
+    measurePoints.push(point);
+
+    addMeasureMarker(point);
+
+    if (measurePoints.length === 2) {
+        measureMode = false;
+        computeModelDistance();
+    }
+}
+
+function addMeasureMarker(pos) {
+    const marker = createCrossMarker(2); // scale керується в animate()
+    marker.position.copy(pos);
+
+    scene.add(marker);
+    measureMarkers.push(marker);
+
+    updateMeasureLine(); // якщо вже дві точки → малюємо лінію
+
+     // 🔥 дуже важливо: камера більше не застрягне
+    controls.enabled = true;
+}
+
+
+
+function computeModelDistance() {
+    const A = measurePoints[0];
+    const B = measurePoints[1];
+
+    const dist = A.distanceTo(B); // модельні одиниці
+
+    setStatus(`Відстань по моделі: ${dist.toFixed(3)} units`);
+    
+    showCalibrationInput(dist);
+}
+
+function showCalibrationInput() {
+    const realMM = prompt("Введіть реальну довжину у мм:");
+
+    if (!realMM || isNaN(realMM) || realMM <= 0) {
+        setStatus("Помилка: введіть коректне число");
+        return;
+    }
+
+    calibrateScale(parseFloat(realMM));
+}
+
+
+function updateMeasureLine() {
+    if (measureMarkers.length < 2) return;
+
+    const p1 = measureMarkers[0].position;
+    const p2 = measureMarkers[1].position;
+
+    // Оновити або створити лінію
+    if (!measureLine) {
+        const geom = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+        const mat = new THREE.LineBasicMaterial({ color: 0xffff00 });
+        measureLine = new THREE.Line(geom, mat);
+        scene.add(measureLine);
+    } else {
+        measureLine.geometry.setFromPoints([p1, p2]);
+        measureLine.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // Розрахунок відстані у мм
+    const distModel = p1.distanceTo(p2);
+    const distMM = distModel * scaleFactor;
+
+    setStatus(`Відстань: ${distMM.toFixed(1)} мм`);
+}
+
+
+function calibrateScale(realMM) {
+    if (measureMarkers.length < 2) {
+        setStatus("Потрібні дві точки для калібрування");
+        return;
+    }
+
+    const p1 = measureMarkers[0].position;
+    const p2 = measureMarkers[1].position;
+
+    const distModel = p1.distanceTo(p2);
+
+    if (distModel === 0) {
+        setStatus("Помилка: відстань між точками = 0");
+        return;
+    }
+
+    // Оновлюємо коефіцієнт конвертації
+    scaleFactor = realMM / distModel;
+
+    // 🔥 НЕ ВИВОДИМО scaleFactor — тільки нормальне повідомлення:
+    setStatus("Калібрування виконано");
+
+    // Очищаємо старі точки і лінії
+    measureMarkers.forEach(m => scene.remove(m));
+    measureMarkers = [];
+
+    if (measureLine) {
+        scene.remove(measureLine);
+        measureLine.geometry.dispose();
+        measureLine = null;
+    }
+
+    // 🔥 Примусово відпускаємо камеру після діалога
+    controls.enabled = true;
+    controls.dispatchEvent({ type: "end" });
+    document.dispatchEvent(new MouseEvent("mouseup"));
+
+}
+
+
+
 
 /* -----------------------------------------------------------
    RENDER LOOP
 ------------------------------------------------------------*/
 function animate() {
-  requestAnimationFrame(animate);
-  controls.update();
-  renderer.render(scene, camera);
+    requestAnimationFrame(animate);
+
+    // --- Авто-скейл хрестиків ---
+    if (measureMarkers.length > 0) {
+        for (let m of measureMarkers) {
+            const dist = camera.position.distanceTo(m.position);
+            const scale = dist * 0.01; // підбирається досвідом
+            m.scale.set(scale, scale, scale);
+        }
+    }
+
+    // --- Оновлення лінії, якщо вона є ---
+    if (measureLine && measureMarkers.length >= 2) {
+        const p1 = measureMarkers[0].position;
+        const p2 = measureMarkers[1].position;
+
+        measureLine.geometry.setFromPoints([p1, p2]);
+        measureLine.geometry.attributes.position.needsUpdate = true;
+    }
+
+    renderer.render(scene, camera);
 }
+
+
