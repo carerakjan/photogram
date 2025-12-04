@@ -11,6 +11,8 @@ let measurePoints = [];
 let measureMarkers = [];
 let measureLine = null;
 let scaleFactor = 1;  // до калібрування 1 модельна одиниця = 1 мм (або просто units)
+let cropHistory = [];
+
 
 
 
@@ -110,6 +112,8 @@ function init() {
     document.getElementById("crop-move").onclick = () => setCropMode("translate");
 document.getElementById("crop-scale").onclick = () => setCropMode("scale");
 document.getElementById("btnMeasure").onclick = startMeasure;
+document.getElementById("btnUndoCrop").onclick = undoCrop;
+
 
 
 
@@ -395,6 +399,48 @@ function hideCropBox() {
     setStatus("Crop Box приховано");
 }
 
+function undoCrop() {
+    if (cropHistory.length === 0) {
+        setStatus("Немає що відміняти");
+        return;
+    }
+
+    // Забираємо останній запис з історії
+    const last = cropHistory.pop();
+    const node = last.node;
+    const prevGeom = last.prevGeom;
+
+    if (!node) {
+        setStatus("Неможливо відмінити: mesh не знайдено");
+        return;
+    }
+
+    // Чистимо поточну геометрію, якщо є
+    if (node.geometry) {
+        node.geometry.dispose();
+    }
+
+    // Відновлюємо попередню геометрію
+    node.geometry = prevGeom;
+    node.visible = true;
+    node.updateMatrixWorld(true);
+
+    // Прибираємо crop box та контрол
+    if (cropBox) {
+        scene.remove(cropBox);
+        cropBox = null;
+    }
+    if (cropControls) {
+        scene.remove(cropControls);
+        cropControls = null;
+    }
+
+    cropActive = false;
+    setStatus("Останній crop скасовано");
+}
+
+
+
 function applyCrop() {
     if (!currentObj || !cropBox) {
         setStatus("Немає Crop Box або моделі");
@@ -461,6 +507,12 @@ function applyCrop() {
             const posArray = new Float32Array(newPositions);
             newGeom.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
             newGeom.computeVertexNormals();
+
+            // Зберігаємо попередню геометрію для Undo
+            cropHistory.push({
+                node: node,
+                prevGeom: node.geometry.clone()
+            });
 
             node.geometry.dispose();
             node.geometry = newGeom;
