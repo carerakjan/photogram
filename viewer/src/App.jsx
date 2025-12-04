@@ -1,16 +1,14 @@
 import React from "react";
-import Viewer3D from "./viewer/Viewer3D";
-import "./styles/app.css";
+import Viewer3D from "./viewer/components/Viewer3D";
+import Toolbar from "./ui/Toolbar";
 
-export default function App() {
+function App() {
   return (
-    <div className="app-root">
-      <div className="toolbar">
-        {/* тут зʼявляться кнопки crop / measure / pivot */}
-        <span>Tools (тимчасово)</span>
-      </div>
-
+    <div style={{ width: "100vw", height: "100vh", position: "relative" }}>
+      <Toolbar />
       <Viewer3D />
     </div>
   );
 }
+
+export default App;

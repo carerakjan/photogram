@@ -1,0 +1,109 @@
+// src/viewer/core/history.js
+
+import * as THREE from "three";
+import { getSceneState } from "./initScene";
+import { getCurrentModel, setCurrentModel } from "./modelLoader";
+
+// Стек історії
+let undoStack = [];
+let redoStack = [];
+
+/**
+ * Глибоке копіювання моделі.
+ * Зберігає:
+ *  - геометрію
+ *  - матеріали
+ *  - позицію / обертання / масштаб
+ *  - ієрархію
+ */
+function cloneModel(model) {
+    return model.clone(true);
+}
+
+/**
+ * Викликається після будь-якої зміни:
+ *  - crop
+ *  - rotate
+ *  - flatten
+ *  - manual translate
+ */
+export function pushState(label = "") {
+    const model = getCurrentModel();
+    if (!model) return;
+
+    const clone = cloneModel(model);
+
+    undoStack.push({
+        label,
+        model: clone
+    });
+
+    // новий state → redo очищається
+    redoStack = [];
+}
+
+/**
+ * Відкат останньої операції
+ */
+export function undo() {
+    const { scene } = getSceneState();
+    const current = getCurrentModel();
+
+    if (undoStack.length === 0 || !current) return false;
+
+    const last = undoStack.pop();
+    redoStack.push(cloneModel(current));
+
+    // замінюємо модель у сцені
+    scene.remove(current);
+
+    const restored = cloneModel(last.model);
+    scene.add(restored);
+
+    setCurrentModel(restored);
+
+    console.log("UNDO:", last.label);
+    return true;
+}
+
+/**
+ * Повернення після undo
+ */
+export function redo() {
+    const { scene } = getSceneState();
+    const current = getCurrentModel();
+
+    if (redoStack.length === 0 || !current) return false;
+
+    const next = redoStack.pop();
+    undoStack.push(cloneModel(current));
+
+    scene.remove(current);
+
+    const restored = cloneModel(next.model);
+    scene.add(restored);
+
+    setCurrentModel(restored);
+
+    console.log("REDO");
+    return true;
+}
+
+/**
+ * Очистити всю історію (при завантаженні нової моделі)
+ */
+export function clearHistory() {
+    undoStack = [];
+    redoStack = [];
+}
+
+/**
+ * Інформаційна функція
+ */
+export function canUndo() {
+    return undoStack.length > 0;
+}
+
+export function canRedo() {
+    return redoStack.length > 0;
+}

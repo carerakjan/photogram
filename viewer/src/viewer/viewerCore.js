@@ -1,52 +1,234 @@
 // src/viewer/viewerCore.js
 
-import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
+// ====== Scene & Core Modules ======
+import { initScene, disposeScene, getSceneState, animate } from "./core/initScene";
 
-let scene, camera, renderer, controls;
+import { initSceneHelpers, toggleGrid, toggleAxes } from "./core/helpers";
 
-export function initViewer(container) {
+import { initControls } from "./core/controls";
 
-    // 1) СЦЕНА
-    scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x111111);
+import { loadModel, getCurrentModel } from "./core/modelLoader";
 
-    // 2) КАМЕРА
-    const w = container.clientWidth;
-    const h = container.clientHeight;
-    camera = new THREE.PerspectiveCamera(60, w/h, 0.1, 2000);
-    camera.position.set(2,2,4);
+import { raycastFromMouseEvent } from "./core/raycast";
 
-    // 3) РЕНДЕР
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(w, h);
-    renderer.setPixelRatio(window.devicePixelRatio || 1);
-    container.appendChild(renderer.domElement);
+import { setPivotMode, handlePivotPlacement, getPivotPosition } from "./core/pivot";
 
-    // 4) ОРБІТ КОНТРОЛИ
-    controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+import {
+    startMeasureMode,
+    stopMeasureMode,
+    handleSceneClick as measureHandle,
+    getScaleFactor,
+    applyCalibration
+} from "./core/measure";
 
-    // 5) Світло + сітка
-    scene.add(new THREE.AmbientLight(0xffffff, 0.4));
-    const dir = new THREE.DirectionalLight(0xffffff, 1);
-    dir.position.set(5,10,5);
-    scene.add(dir);
+import {
+    rotateModel,
+    clickRotate,
+    beginHoldRotate,
+    endHoldRotate,
+    setRotationStep
+} from "./core/rotate";
 
-    const grid = new THREE.GridHelper(10, 20, 0x444444, 0x222222);
-    scene.add(grid);
+import { flattenModel } from "./core/flattenModel";
 
-    // 6) Анімаційний цикл
-    function animate(){
-        requestAnimationFrame(animate);
-        controls.update();
-        renderer.render(scene,camera);
+import {
+    initTransformControls,
+    attachTransform,
+    detachTransform,
+    setTransformMode,
+    updateTransformScale
+} from "./core/transform";
+
+import { exportAsGLB } from "./core/export";
+
+import {
+    pushState,
+    undo,
+    redo,
+    canUndo,
+    canRedo
+} from "./core/history";
+
+// ===========================================================================
+//                         VIEWER CORE FACADE API
+// ===========================================================================
+
+const viewerCore = {
+
+    // -------------------------------------------------------------------
+    // INITIALIZATION
+    // -------------------------------------------------------------------
+    init(container) {
+        // 1. Створюємо сцену, камеру, рендерер
+        initScene(container);
+
+        // 2. Додаємо grid, axes, світло
+        initSceneHelpers();
+
+        // 3. Ініціалізуємо OrbitControls
+        initControls();
+
+        // 4. Ініціалізуємо TransformControls (обертання/переміщення моделі)
+        initTransformControls();
+
+        // 5. Стартуємо безкінечний рендер-цикл
+        animate();
+    },
+
+
+    dispose() {
+        disposeScene();
+    },
+
+    // -------------------------------------------------------------------
+    // FILE LOADING
+    // -------------------------------------------------------------------
+    async loadFile(file) {
+        pushState("before-load");
+        await loadModel(file);
+    },
+
+    getModel() {
+        return getCurrentModel();
+    },
+
+    // -------------------------------------------------------------------
+    // SCENE CLICK HANDLING
+    // -------------------------------------------------------------------
+    onCanvasClick(event) {
+        const point = raycastFromMouseEvent(event);
+        if (!point) return;
+
+        // 1) Pivot mode
+        if (handlePivotPlacement(point)) return;
+
+        // 2) Measurement mode
+        const m = measureHandle(point);
+        if (m === "CALIBRATION_REQUIRED") {
+            return { calibration: true };
+        }
+        if (m?.mm) {
+            return { distanceMM: m.mm };
+        }
+
+        return { clickedPoint: point };
+    },
+
+    // -------------------------------------------------------------------
+    // PIVOT
+    // -------------------------------------------------------------------
+    enablePivotMode() {
+        setPivotMode(true);
+    },
+
+    getPivot() {
+        return getPivotPosition();
+    },
+
+    // -------------------------------------------------------------------
+    // MEASUREMENT
+    // -------------------------------------------------------------------
+    startMeasure() {
+        startMeasureMode();
+    },
+
+    stopMeasure() {
+        stopMeasureMode();
+    },
+
+    applyCalibration(mm) {
+        applyCalibration(mm);
+    },
+
+    getScaleFactor() {
+        return getScaleFactor();
+    },
+
+    // -------------------------------------------------------------------
+    // ROTATION
+    // -------------------------------------------------------------------
+    rotateOnce(axis, direction) {
+        pushState("rotate");
+        clickRotate(axis, direction);
+    },
+
+    rotateHoldStart(axis, direction) {
+        beginHoldRotate(axis, direction);
+    },
+
+    rotateHoldStop() {
+        endHoldRotate();
+    },
+
+    setRotationStep(deg) {
+        setRotationStep(deg);
+    },
+
+    // -------------------------------------------------------------------
+    // TRANSFORM CONTROLS
+    // -------------------------------------------------------------------
+    attachTransformToModel() {
+        const model = getCurrentModel();
+        if (!model) return;
+        attachTransform(model);
+    },
+
+    detachTransform() {
+        detachTransform();
+    },
+
+    setTransformMode(mode) {
+        setTransformMode(mode); // "translate" | "rotate" | "scale"
+    },
+
+    updateTransform() {
+        updateTransformScale();
+    },
+
+    // -------------------------------------------------------------------
+    // GEOMETRY OPERATIONS
+    // -------------------------------------------------------------------
+    flatten() {
+        pushState("flatten");
+        flattenModel();
+    },
+
+    // -------------------------------------------------------------------
+    // GRID / AXES
+    // -------------------------------------------------------------------
+    toggleGrid() {
+        toggleGrid();
+    },
+
+    toggleAxes() {
+        toggleAxes();
+    },
+
+    // -------------------------------------------------------------------
+    // EXPORT
+    // -------------------------------------------------------------------
+    exportGLB() {
+        exportAsGLB();
+    },
+
+    // -------------------------------------------------------------------
+    // UNDO / REDO
+    // -------------------------------------------------------------------
+    undo() {
+        undo();
+    },
+
+    redo() {
+        redo();
+    },
+
+    canUndo() {
+        return canUndo();
+    },
+
+    canRedo() {
+        return canRedo();
     }
-    animate();
-}
+};
 
-export function disposeViewer() {
-    // очищення якщо потрібно
-}
+export default viewerCore;

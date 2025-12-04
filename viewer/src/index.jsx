@@ -1,6 +1,14 @@
-import React from "react";
-import { createRoot } from "react-dom/client";
+import { MantineProvider } from "@mantine/core";
 import App from "./App";
 
-const root = createRoot(document.getElementById("root"));
-root.render(<App />);
+import React from "react";
+import ReactDOM from "react-dom/client";
+
+import '@mantine/core/styles.css';
+
+
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <MantineProvider defaultColorScheme="dark">
+    <App />
+  </MantineProvider>
+);
