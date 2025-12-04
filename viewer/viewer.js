@@ -113,6 +113,8 @@ function init() {
 document.getElementById("crop-scale").onclick = () => setCropMode("scale");
 document.getElementById("btnMeasure").onclick = startMeasure;
 document.getElementById("btnUndoCrop").onclick = undoCrop;
+document.getElementById("btnResetScale").onclick = resetScaleFactor;
+
 
 
 
@@ -961,6 +963,27 @@ function calibrateScale(realMM, distModel) {
     }
 }
 
+function resetScaleFactor() {
+
+    // Скидаємо масштаб
+    scaleFactor = 1;
+
+    // Очищаємо всі вимірювальні точки
+    measureMarkers.forEach(m => scene.remove(m));
+    measureMarkers = [];
+
+    // Прибираємо лінію вимірювання
+    if (measureLine) {
+        scene.remove(measureLine);
+        measureLine.geometry.dispose();
+        measureLine = null;
+    }
+
+    // Скидаємо буфер останньої відстані
+    lastModelDistance = null;
+
+    setStatus("Масштаб скинуто. Використовуйте лінійку для нового калібрування.");
+}
 
 
 /* -----------------------------------------------------------
