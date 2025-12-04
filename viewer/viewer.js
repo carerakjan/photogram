@@ -808,9 +808,6 @@ window.addEventListener("pointerdown", onMeasureClick, false);
 function onMeasureClick(event) {
     if (!measureMode || !currentObj) return;
 
-    // Щоб не залипала камера — нічого не блокуємо
-    // controls.enabled = false;  // ❌ більше не чіпаємо
-
     const rect = renderer.domElement.getBoundingClientRect();
     const mouse = new THREE.Vector2(
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -821,17 +818,22 @@ function onMeasureClick(event) {
     raycaster.setFromCamera(mouse, camera);
     const hits = raycaster.intersectObject(currentObj, true);
 
+    // ❗ Якщо не попали в модель → це клік по OrbitControls → камера вільно крутиться
     if (hits.length === 0) return;
 
+    // Додаємо маркер
     addMeasureMarker(hits[0].point.clone());
 
+    // Якщо обрано дві точки → або калібруємо, або виводимо результат
     if (measureMarkers.length === 2) {
+
         const p1 = measureMarkers[0].position;
         const p2 = measureMarkers[1].position;
         const distModel = p1.distanceTo(p2);
 
-        // Якщо це перше калібрування (scaleFactor == 1)
         if (scaleFactor === 1) {
+
+            // Перше калібрування
             const realStr = prompt("Введіть реальну довжину (мм):");
 
             if (!realStr || isNaN(realStr) || realStr <= 0) {
@@ -839,66 +841,28 @@ function onMeasureClick(event) {
             } else {
                 calibrateScale(parseFloat(realStr), distModel);
             }
+
         } else {
-            // Уже калібровано → одразу показуємо мм
+
+            // Усі наступні вимірювання — одразу в мм
             const distMM = distModel * scaleFactor;
             setStatus(`Відстань: ${distMM.toFixed(1)} мм`);
         }
 
+        // Вихід з режиму лінійки після 2 точок
         measureMode = false;
     }
 }
 
 
 function addMeasureMarker(pos) {
-    const marker = createCrossMarker(2); // scale керується в animate()
+    const marker = createCrossMarker(2);
     marker.position.copy(pos);
 
     scene.add(marker);
     measureMarkers.push(marker);
 
-    updateMeasureLine(); // якщо вже дві точки → малюємо лінію
-
-     // 🔥 дуже важливо: камера більше не застрягне
-    controls.enabled = true;
-}
-
-
-
-function computeModelDistance() {
-    const A = measurePoints[0];
-    const B = measurePoints[1];
-
-    const dist = A.distanceTo(B); // модельні одиниці
-
-    setStatus(`Відстань по моделі: ${dist.toFixed(3)} units`);
-    
-    showCalibrationInput(dist);
-}
-
-function showCalibrationInput() {
-    // ПЕРЕД prompt() потрібно розблокувати або скинути контролер
-    controls.enabled = false;
-    controls._state = 0;
-
-    const realStr = prompt("Введіть реальну довжину між точками (мм):");
-
-    // ПІСЛЯ prompt() завжди треба повернути камеру у нормальний стан
-    controls.enabled = true;
-    controls._state = 0;
-
-    if (!realStr) {
-        setStatus("Калібрування скасовано");
-        return;
-    }
-
-    const realMM = parseFloat(realStr);
-    if (isNaN(realMM) || realMM <= 0) {
-        setStatus("Помилка: введіть число");
-        return;
-    }
-
-    calibrateScale(realMM);
+    updateMeasureLine();
 }
 
 
@@ -930,18 +894,21 @@ function updateMeasureLine() {
 function calibrateScale(realMM, distModel) {
 
     scaleFactor = realMM / distModel;
-    setStatus(`Калібрування виконано. Тепер всі відстані в мм.`);
 
-    // Очищаємо вимірювальні точки
+    setStatus("Калібрування виконано. Тепер всі відстані в мм.");
+
+    // Очищаємо маркери
     measureMarkers.forEach(m => scene.remove(m));
     measureMarkers = [];
 
+    // Видаляємо лінію
     if (measureLine) {
         scene.remove(measureLine);
         measureLine.geometry.dispose();
         measureLine = null;
     }
 }
+
 
 
 /* -----------------------------------------------------------
