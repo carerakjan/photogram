@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <title>WebGL Viewer (PLY / OBJ)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- Підключення стилів -->
+  <link rel="stylesheet" href="viewer.css" />
+</head>
+
+<body>
+  <header>
+    <div>WebGL Viewer (PLY / OBJ)</div>
+
+    <div class="controls">
+      <label>
+        📂 Обрати файл:
+        <input id="file-input" type="file" accept=".ply,.obj,.glb" />
+      </label>
+
+      <span id="status" style="opacity: 0.75;">Очікую на файл…</span>
+
+      <!-- Feature #1 -->
+      <button id="pivot-center">🎯 Центр</button>
+
+      <select id="rot-step" style="padding:2px 6px;">
+        <option value="5">5°</option>
+        <option value="1">1°</option>
+        <option value="0.25">0.25°</option>
+        <option value="0.1">0.1°</option>
+      </select>
+
+      <button id="rot-x-plus">X+</button>
+      <button id="rot-x-minus">X−</button>
+
+      <button id="rot-y-plus">Y+</button>
+      <button id="rot-y-minus">Y−</button>
+
+      <button id="rot-z-plus">Z+</button>
+      <button id="rot-z-minus">Z−</button>
+
+      <select id="pivot-step" style="padding:2px 6px;">
+        <option value="0.1">0.1</option>
+        <option value="0.01" selected>0.01</option>
+        <option value="0.001">0.001</option>
+      </select>
+
+      <button id="pivot-up">Pivot ↑</button>
+      <button id="pivot-down">Pivot ↓</button>
+
+      <button id="flatten">⤵ Горизонт</button>
+
+      <button id="crop-show">Crop Box</button>
+      <button id="crop-apply">Apply Crop</button>
+      <button id="crop-hide">Hide Box</button>
+      <button id="crop-move">Move</button>
+      <button id="crop-scale">Scale</button>
+
+
+
+      <button id="save-glb">💾 Save GLB</button>
+
+    </div>
+  </header>
+
+  <main id="viewer">
+    <div id="canvas-container"></div>
+  </main>
+
+  <!-- Three.js -->
+  <script src="https://unpkg.com/three@0.146.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.146.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://unpkg.com/three@0.146.0/examples/js/loaders/PLYLoader.js"></script>
+  <script src="https://unpkg.com/three@0.146.0/examples/js/loaders/OBJLoader.js"></script>
+  <script src="https://unpkg.com/three@0.146.0/examples/js/exporters/GLTFExporter.js"></script>
+  <script src="https://unpkg.com/three@0.146.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://unpkg.com/three@0.146.0/examples/js/controls/TransformControls.js"></script>
+
+
+  <!-- Наш JS -->
+  <script src="viewer.js"></script>
+</body>
+</html>

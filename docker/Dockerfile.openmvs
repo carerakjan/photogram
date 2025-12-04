@@ -1,0 +1,59 @@
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# -------------------------------------------------------------
+# 1. System dependencies
+# -------------------------------------------------------------
+RUN apt update && apt install -y \
+    git \
+    build-essential \
+    cmake \
+    pkg-config \
+    libeigen3-dev \
+    libcgal-dev \
+    libatlas-base-dev \
+    libboost-system-dev \
+    libboost-filesystem-dev \
+    libboost-program-options-dev \
+    libboost-serialization-dev \
+    libboost-iostreams-dev \
+    libjpeg-dev \
+    libpng-dev \
+    libtiff-dev \
+    libopencv-dev \
+    libsuitesparse-dev \
+    && apt clean
+
+# -------------------------------------------------------------
+# 2. Clone VCG (required by OpenMVS)
+# -------------------------------------------------------------
+RUN git clone https://github.com/cdcseacave/VCG /vcg
+
+# -------------------------------------------------------------
+# 3. Clone OpenMVS (stable version v2.2.0)
+# -------------------------------------------------------------
+RUN git clone https://github.com/cdcseacave/openMVS /openmvs \
+    && cd /openmvs \
+    && git checkout v2.2.0 \
+    && git submodule update --init --recursive
+
+# -------------------------------------------------------------
+# 4. Build OpenMVS
+# -------------------------------------------------------------
+RUN mkdir -p /openmvs_build \
+    && cd /openmvs_build \
+    && cmake ../openmvs \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DOpenMVS_USE_CUDA=OFF \
+        -DOpenMVS_USE_OPENGL=OFF \
+        -DOpenMVS_USE_PYTHON=OFF \
+        -DOpenMVS_USE_JPEGXL=OFF \
+        -DVCG_ROOT=/vcg \
+    && make -j$(nproc) \
+    && make install
+
+ENV PATH="/usr/local/bin:${PATH}"
+
+WORKDIR /app
+CMD ["/bin/bash"]

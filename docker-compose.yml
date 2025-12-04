@@ -1,0 +1,50 @@
+version: "3.8"
+
+services:
+  colmap:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.colmap
+    image: colmap:cli
+    working_dir: /app
+    volumes:
+      - .:/app
+    tty: true
+
+  openmvs:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.openmvs
+    image: openmvs:stable
+    working_dir: /app
+    volumes:
+      - .:/app
+    tty: true
+
+  open3d:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.open3d
+    image: open3d:cli
+    working_dir: /app
+    volumes:
+      - .:/app
+    tty: true
+
+  blender:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.blender
+    image: blender:cli
+    working_dir: /app
+    volumes:
+      - .:/app
+    tty: true
+
+  viewer:
+    image: nginx:alpine
+    working_dir: /usr/share/nginx/html
+    volumes:
+      - ../viewer:/usr/share/nginx/html:ro
+    ports:
+      - "8080:80"

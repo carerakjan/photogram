@@ -1,0 +1,17 @@
+FROM python:3.10-slim
+
+# Install required system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 \
+    libgomp1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Open3D
+RUN pip install --no-cache-dir open3d
+
+WORKDIR /app
+
+COPY convert.py /convert/convert.py
+
+ENTRYPOINT ["python3", "/convert/convert.py"]

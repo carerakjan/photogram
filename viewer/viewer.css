@@ -1,0 +1,52 @@
+body {
+    margin: 0;
+    background: #111;
+    color: #eee;
+    font-family: system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;   /* прибирає горизонтальний скрол у всьому вікні */
+}
+
+
+header {
+    /* твій існуючий стиль — нічого не чіпаємо */
+    padding: 0.7rem 1rem;
+    background: #181818;
+    border-bottom: 1px solid #333;
+
+    display: flex;
+    align-items: center;
+
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+
+    gap: 1rem;
+    font-size: 0.9rem;
+
+    scrollbar-width: none;   /* Firefox */
+}
+
+/* Chrome, Edge, Safari */
+header::-webkit-scrollbar {
+    display: none;
+}
+
+
+.controls {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+#viewer {
+    flex: 1;
+    min-height: 0;
+}
+
+#canvas-container {
+    width: 100%;
+    height: 100%;
+}
