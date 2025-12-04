@@ -1017,28 +1017,28 @@ function bindHoldRotate(btnId, axis, direction) {
     const btn = document.getElementById(btnId);
 
     btn.addEventListener("mousedown", () => {
-        isHolding = true;
+        isHoldingRotate = true;
 
         holdTimer = setTimeout(() => {
-            if (isHolding) {
+            if (isHoldingRotate) {
                 startAutoRotate(axis, direction);
             }
         }, rotateHoldDelay);
     });
 
     btn.addEventListener("mouseup", () => {
-        isHolding = false;
+        isHoldingRotate = false;
         stopAutoRotate();
     });
 
     btn.addEventListener("mouseleave", () => {
-        isHolding = false;
+        isHoldingRotate = false;
         stopAutoRotate();
     });
 
     // короткий клік = одиничний поворот
     btn.addEventListener("click", () => {
-        if (!isHolding) {
+        if (!isHoldingRotate) {
             rotateModel(axis, direction * rotationStep);
         }
     });
