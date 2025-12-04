@@ -5,3 +5,9 @@ workspace/mvs
 workspace/output
 input/images
 input/video
+node_modules
+.env
+.DS_Store
+.vscode
+.idea
+*.log
