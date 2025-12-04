@@ -13,6 +13,10 @@ let measureLine = null;
 let scaleFactor = 1;  // до калібрування 1 модельна одиниця = 1 мм (або просто units)
 let cropHistory = [];
 
+let rotateInterval = null;
+let holdTimer = null;
+let isHoldingRotate = false;
+const rotateHoldDelay = 300;
 
 
 
@@ -101,6 +105,14 @@ function init() {
   document.getElementById("rot-y-minus").onclick = () => rotateModel("y", -rotationStep);
   document.getElementById("rot-z-plus").onclick  = () => rotateModel("z",  rotationStep);
   document.getElementById("rot-z-minus").onclick = () => rotateModel("z", -rotationStep);
+  
+  bindHoldRotate("rot-x-plus", "x", 1);
+    bindHoldRotate("rot-x-minus", "x", -1);
+    bindHoldRotate("rot-y-plus", "y", 1);
+    bindHoldRotate("rot-y-minus", "y", -1);
+    bindHoldRotate("rot-z-plus", "z", 1);
+    bindHoldRotate("rot-z-minus", "z", -1);
+
 
   document.getElementById("flatten").onclick = () => flattenModel();
 
@@ -984,6 +996,55 @@ function resetScaleFactor() {
 
     setStatus("Масштаб скинуто. Використовуйте лінійку для нового калібрування.");
 }
+
+// AUTOROTATE LOGIC
+function startAutoRotate(axis, direction) {
+    if (rotateInterval) return;
+
+    rotateInterval = setInterval(() => {
+        rotateModel(axis, direction * rotationStep);
+    }, 50); 
+}
+
+function stopAutoRotate() {
+    if (rotateInterval) {
+        clearInterval(rotateInterval);
+        rotateInterval = null;
+    }
+}
+
+function bindHoldRotate(btnId, axis, direction) {
+    const btn = document.getElementById(btnId);
+
+    btn.addEventListener("mousedown", () => {
+        isHolding = true;
+
+        holdTimer = setTimeout(() => {
+            if (isHolding) {
+                startAutoRotate(axis, direction);
+            }
+        }, rotateHoldDelay);
+    });
+
+    btn.addEventListener("mouseup", () => {
+        isHolding = false;
+        stopAutoRotate();
+    });
+
+    btn.addEventListener("mouseleave", () => {
+        isHolding = false;
+        stopAutoRotate();
+    });
+
+    // короткий клік = одиничний поворот
+    btn.addEventListener("click", () => {
+        if (!isHolding) {
+            rotateModel(axis, direction * rotationStep);
+        }
+    });
+}
+
+
 
 
 /* -----------------------------------------------------------
