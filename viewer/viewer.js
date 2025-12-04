@@ -52,6 +52,13 @@ function init() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
 
+  window.addEventListener("mouseup", () => {
+    controls.enabled = true;
+    controls._state = 0;
+    controls.dispatchEvent({ type: "end" });
+});
+
+
   /* Lights */
   const hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 1.0);
   hemi.position.set(0, 1, 0);
@@ -808,6 +815,9 @@ window.addEventListener("pointerdown", onMeasureClick, false);
 function onMeasureClick(event) {
     if (!measureMode || !currentObj) return;
 
+    // Щоб не залипала камера — нічого не блокуємо
+    // controls.enabled = false;  // ❌ більше не чіпаємо
+
     const rect = renderer.domElement.getBoundingClientRect();
     const mouse = new THREE.Vector2(
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -820,16 +830,32 @@ function onMeasureClick(event) {
 
     if (hits.length === 0) return;
 
-    const point = hits[0].point.clone();
-    measurePoints.push(point);
+    addMeasureMarker(hits[0].point.clone());
 
-    addMeasureMarker(point);
+    if (measureMarkers.length === 2) {
+        const p1 = measureMarkers[0].position;
+        const p2 = measureMarkers[1].position;
+        const distModel = p1.distanceTo(p2);
 
-    if (measurePoints.length === 2) {
+        // Якщо це перше калібрування (scaleFactor == 1)
+        if (scaleFactor === 1) {
+            const realStr = prompt("Введіть реальну довжину (мм):");
+
+            if (!realStr || isNaN(realStr) || realStr <= 0) {
+                setStatus("Калібрування скасовано");
+            } else {
+                calibrateScale(parseFloat(realStr), distModel);
+            }
+        } else {
+            // Уже калібровано → одразу показуємо мм
+            const distMM = distModel * scaleFactor;
+            setStatus(`Відстань: ${distMM.toFixed(1)} мм`);
+        }
+
         measureMode = false;
-        computeModelDistance();
     }
 }
+
 
 function addMeasureMarker(pos) {
     const marker = createCrossMarker(2); // scale керується в animate()
@@ -858,14 +884,28 @@ function computeModelDistance() {
 }
 
 function showCalibrationInput() {
-    const realMM = prompt("Введіть реальну довжину у мм:");
+    // ПЕРЕД prompt() потрібно розблокувати або скинути контролер
+    controls.enabled = false;
+    controls._state = 0;
 
-    if (!realMM || isNaN(realMM) || realMM <= 0) {
-        setStatus("Помилка: введіть коректне число");
+    const realStr = prompt("Введіть реальну довжину між точками (мм):");
+
+    // ПІСЛЯ prompt() завжди треба повернути камеру у нормальний стан
+    controls.enabled = true;
+    controls._state = 0;
+
+    if (!realStr) {
+        setStatus("Калібрування скасовано");
         return;
     }
 
-    calibrateScale(parseFloat(realMM));
+    const realMM = parseFloat(realStr);
+    if (isNaN(realMM) || realMM <= 0) {
+        setStatus("Помилка: введіть число");
+        return;
+    }
+
+    calibrateScale(realMM);
 }
 
 
@@ -894,29 +934,12 @@ function updateMeasureLine() {
 }
 
 
-function calibrateScale(realMM) {
-    if (measureMarkers.length < 2) {
-        setStatus("Потрібні дві точки для калібрування");
-        return;
-    }
+function calibrateScale(realMM, distModel) {
 
-    const p1 = measureMarkers[0].position;
-    const p2 = measureMarkers[1].position;
-
-    const distModel = p1.distanceTo(p2);
-
-    if (distModel === 0) {
-        setStatus("Помилка: відстань між точками = 0");
-        return;
-    }
-
-    // Оновлюємо коефіцієнт конвертації
     scaleFactor = realMM / distModel;
+    setStatus(`Калібрування виконано. Тепер всі відстані в мм.`);
 
-    // 🔥 НЕ ВИВОДИМО scaleFactor — тільки нормальне повідомлення:
-    setStatus("Калібрування виконано");
-
-    // Очищаємо старі точки і лінії
+    // Очищаємо вимірювальні точки
     measureMarkers.forEach(m => scene.remove(m));
     measureMarkers = [];
 
@@ -925,14 +948,7 @@ function calibrateScale(realMM) {
         measureLine.geometry.dispose();
         measureLine = null;
     }
-
-    // 🔥 Примусово відпускаємо камеру після діалога
-    controls.enabled = true;
-    controls.dispatchEvent({ type: "end" });
-    document.dispatchEvent(new MouseEvent("mouseup"));
-
 }
-
 
 
 
