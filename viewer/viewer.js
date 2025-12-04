@@ -52,13 +52,6 @@ function init() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
 
-  window.addEventListener("mouseup", () => {
-    controls.enabled = true;
-    controls._state = 0;
-    controls.dispatchEvent({ type: "end" });
-});
-
-
   /* Lights */
   const hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 1.0);
   hemi.position.set(0, 1, 0);
@@ -949,7 +942,6 @@ function calibrateScale(realMM, distModel) {
         measureLine = null;
     }
 }
-
 
 
 /* -----------------------------------------------------------
