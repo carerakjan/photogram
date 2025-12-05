@@ -27,6 +27,7 @@ export default function Viewer3D() {
   return (
     <div
       ref={mountRef}
+      onPointerDown={(ev) => viewerCore.onCanvasClick(ev)}
       style={{
         width: "100%",
         height: "100vh",

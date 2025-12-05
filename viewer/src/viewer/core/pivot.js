@@ -97,11 +97,11 @@ function createPivotMarker() {
     g.add(gx, gy, gz);
 
     // тримач точки
-    const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(size * 0.4, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-    );
-    g.add(sphere);
+    // const sphere = new THREE.Mesh(
+    //     new THREE.SphereGeometry(size * 0.4, 8, 8),
+    //     new THREE.MeshBasicMaterial({ color: 0xffffff })
+    // );
+    // g.add(sphere);
 
     g.visible = false;
     return g;

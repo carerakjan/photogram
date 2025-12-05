@@ -1,6 +1,7 @@
 // src/viewer/core/modelLoader.js
 
 import * as THREE from "three";
+import numeric from "numeric";
 import { getSceneState } from "./initScene";
 
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -29,35 +30,76 @@ export function setCurrentModel(model) {
     currentModel = model;
 }
 
-// =============================================================
-// AUTO-ORIENT MODEL TO Y-UP (Fix Z-up or X-up meshes)
-// =============================================================
-function autoOrientModel(object) {
-    // Обчислюємо bounding box
-    const box = new THREE.Box3().setFromObject(object);
-    const size = box.getSize(new THREE.Vector3());
+// ======================================================================
+// PCA-BASED ORIENTATION (same logic as CloudCompare)
+// Finds ground plane by smallest variance axis
+// ======================================================================
+function autoOrientModelPCA(object) {
+    const positions = [];
 
-    // Визначаємо домінантну вісь (де модель “найдовша”)
-    let dominantAxis = "y";
-    if (size.z >= size.y && size.z >= size.x) dominantAxis = "z";
-    if (size.x >= size.y && size.x >= size.z) dominantAxis = "x";
+    object.traverse(child => {
+        if (child.isMesh && child.geometry?.attributes?.position) {
+            const arr = child.geometry.attributes.position.array;
+            for (let i = 0; i < arr.length; i += 3) {
+                positions.push([arr[i], arr[i + 1], arr[i + 2]]);
+            }
+        }
+    });
 
-    // Якщо модель вже Y-up → нічого не робимо
-    if (dominantAxis === "y") return;
+    if (positions.length < 3) return;
 
-    // Якщо модель Z-up (типово для фотограмметрії, COLMAP, OpenMVS)
-    if (dominantAxis === "z") {
-        object.rotation.x = -Math.PI / 2; // привести Z-up → Y-up
-        return;
-    }
+    // Convert to matrix form
+    const mean = [0,0,0];
+    positions.forEach(p => {
+        mean[0] += p[0];
+        mean[1] += p[1];
+        mean[2] += p[2];
+    });
 
-    // Якщо модель X-up → лежить на боці
-    if (dominantAxis === "x") {
-        object.rotation.z = Math.PI / 2; // повернути у вертикальне положення
-        return;
-    }
+    mean[0] /= positions.length;
+    mean[1] /= positions.length;
+    mean[2] /= positions.length;
+
+    // Covariance matrix (3×3)
+    let cov = [
+        [0,0,0],
+        [0,0,0],
+        [0,0,0]
+    ];
+
+    positions.forEach(p => {
+        const x = p[0] - mean[0];
+        const y = p[1] - mean[1];
+        const z = p[2] - mean[2];
+        cov[0][0] += x*x; cov[0][1] += x*y; cov[0][2] += x*z;
+        cov[1][0] += y*x; cov[1][1] += y*y; cov[1][2] += y*z;
+        cov[2][0] += z*x; cov[2][1] += z*y; cov[2][2] += z*z;
+    });
+
+    // Use numeric.js or simple eigen decomposition for 3x3 matrix
+    // But for now — simple JS manual eigen solver:
+    const eigen = numeric.eig(cov); // <- add numeric.js
+    const vectors = eigen.E.x;
+    const values = eigen.lambda.x;
+
+    // Find smallest eigenvalue → ground plane normal
+    let minIndex = 0;
+    if (values[1] < values[minIndex]) minIndex = 1;
+    if (values[2] < values[minIndex]) minIndex = 2;
+
+    const normal = new THREE.Vector3(
+        vectors[0][minIndex],
+        vectors[1][minIndex],
+        vectors[2][minIndex]
+    ).normalize();
+
+    // Target normal = (0, -1, 0)
+    const target = new THREE.Vector3(0, -1, 0);
+
+    // Rotation quaternion
+    const quat = new THREE.Quaternion().setFromUnitVectors(normal, target);
+    object.applyQuaternion(quat);
 }
-
 
 /**
  * Основний метод завантаження
@@ -199,7 +241,7 @@ function cleanupCurrentModel() {
 
 function addModelToScene(model) {
     const { scene } = getSceneState();
-    autoOrientModel(model);
+    autoOrientModelPCA(model);
     scene.add(model);
 }
 
