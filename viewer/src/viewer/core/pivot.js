@@ -74,22 +74,22 @@ export function getPivotMarkerMesh() {
 // =====================================================================
 
 function placePivotMarker(point) {
-    // const { scene } = getSceneState();
-    const { model } = getCurrentModel();
+    const { scene } = getSceneState();
+    // const { model } = getCurrentModel();
 
-    if (!model) return
+    // if (!model) return
 
     if (!pivotMarker) {
         pivotMarker = createPivotMarker();
-        // scene.add(pivotMarker);
-        model.add(pivotMarker);
+        scene.add(pivotMarker);
+        // model.add(pivotMarker);
         // компенсуємо масштаб моделі
-        const invScale = 1 / model.scale.x;
-        pivotMarker.scale.set(invScale, invScale, invScale);
+        // const invScale = 1 / model.scale.x;
+        // pivotMarker.scale.set(invScale, invScale, invScale);
     }
 
-    // pivotMarker.position.copy(point);
-    pivotMarker.position.copy(model.worldToLocal(point.clone()));
+    pivotMarker.position.copy(point);
+    // pivotMarker.position.copy(model.worldToLocal(point.clone()));
     pivotMarker.visible = true;
 
     console.log("Pivot set at:", point);
