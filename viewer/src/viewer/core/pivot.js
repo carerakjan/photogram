@@ -13,6 +13,8 @@ import { getControls } from "./controls"; // orbitControls
 
 let pivotMode = false;
 let pivotMarker = null;
+let pivotHoldTimer = null;
+let pivotInterval = null;
 
 // =====================================================================
 // --------------------------- API --------------------------------------
@@ -169,21 +171,19 @@ export function movePivot(delta) {
 
 
 // AUTOMOVING PIVOT ALONG Y-AXIS WHEN MODEL MOVES UP/DOWN
-let pivotMoveInterval = null;
-
 export function pivotMoveHoldStart(delta) {
-    // одразу робимо один крок
-    movePivot(delta);
-
-    // запускаємо інтервал
-    pivotMoveInterval = setInterval(() => {
-        movePivot(delta);
-    }, 50); // інтервал 50 мс – як у rotate
+    // запускаємо таймер – якщо утримують понад 300мс → авто режим
+    pivotHoldTimer = setTimeout(() => {
+        pivotInterval = setInterval(() => {
+            movePivot(delta);
+        }, 50); // інтервал авто-руху (як rotate)
+    }, 300); // довге утримання
 }
 
 export function pivotMoveHoldStop() {
-    if (pivotMoveInterval) {
-        clearInterval(pivotMoveInterval);
-        pivotMoveInterval = null;
-    }
+    clearTimeout(pivotHoldTimer);
+    pivotHoldTimer = null;
+
+    clearInterval(pivotInterval);
+    pivotInterval = null;
 }
