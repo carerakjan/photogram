@@ -11,7 +11,14 @@ import { loadModel, getCurrentModel } from "./core/modelLoader";
 
 import { raycastFromMouseEvent } from "./core/raycast";
 
-import { setPivotMode, handlePivotPlacement, getPivotPosition } from "./core/pivot";
+import { 
+    setPivotMode,
+    handlePivotPlacement,
+    getPivotPosition,
+    movePivot,
+    pivotMoveHoldStart,
+    pivotMoveHoldStop
+} from "./core/pivot";
 
 import {
     startMeasureMode,
@@ -46,7 +53,8 @@ import {
     undo,
     redo,
     canUndo,
-    canRedo
+    canRedo,
+    subscribeHistory
 } from "./core/history";
 
 // ===========================================================================
@@ -118,11 +126,24 @@ const viewerCore = {
     // PIVOT
     // -------------------------------------------------------------------
     enablePivotMode() {
+        pushState("pivot-mode");
         setPivotMode(true);
     },
 
     getPivot() {
         return getPivotPosition();
+    },
+
+    movePivot(delta) {
+        pushState("move-pivot");
+        movePivot(delta);
+    },
+
+    pivotMoveHoldStart(delta) {
+        pivotMoveHoldStart(delta);
+    },
+    pivotMoveHoldStop() {
+        pivotMoveHoldStop();
     },
 
     // -------------------------------------------------------------------
@@ -228,6 +249,10 @@ const viewerCore = {
 
     canRedo() {
         return canRedo();
+    },
+
+    subscribeHistory(cb) {
+        return subscribeHistory(cb);
     }
 };
 

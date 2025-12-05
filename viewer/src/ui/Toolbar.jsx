@@ -1,13 +1,12 @@
 // src/ui/Toolbar.jsx
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Group, Button, Menu, Divider, NumberInput, Modal } from "@mantine/core";
 import {
   IconArrowsMove,
   IconRotateClockwise,
   IconResize,
   IconRuler,
-  IconTarget,
   IconScanEye,
   IconBox,
   IconCrop,
@@ -18,6 +17,7 @@ import {
   IconFileUpload
 } from "@tabler/icons-react";
 
+import { PivotMenu } from "./PivotMenu";
 
 import viewerCore from "../viewer/viewerCore";
 
@@ -25,6 +25,16 @@ export default function Toolbar() {
   const [rotationStep, setRotationStep] = useState(1);
   const [calibrateOpen, setCalibrateOpen] = useState(false);
   const [realMM, setRealMM] = useState("");
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+
+  useEffect(() => {
+      return viewerCore.subscribeHistory(({ canUndo, canRedo }) => {
+          setCanUndo(canUndo);
+          setCanRedo(canRedo);
+      });
+  }, []);
+
 
   return (
     <>
@@ -190,13 +200,7 @@ export default function Toolbar() {
         </Button>
 
         {/* PIVOT --------------------------------------------------------- */}
-        <Button
-          variant="subtle"
-          leftSection={<IconTarget size={16} />}
-          onClick={() => viewerCore.enablePivotMode()}
-        >
-          Set Pivot
-        </Button>
+        <PivotMenu />
 
         {/* FLATTEN ------------------------------------------------------- */}
         <Button
@@ -237,7 +241,7 @@ export default function Toolbar() {
         {/* UNDO / REDO --------------------------------------------------- */}
         <Button
           variant="default"
-          disabled={!viewerCore.canUndo()}
+          disabled={!canUndo}
           leftSection={<IconArrowBackUp size={16} />}
           onClick={() => viewerCore.undo()}
         >
@@ -246,7 +250,7 @@ export default function Toolbar() {
 
         <Button
           variant="default"
-          disabled={!viewerCore.canRedo()}
+          disabled={!canRedo}
           leftSection={<IconArrowForwardUp size={16} />}
           onClick={() => viewerCore.redo()}
         >

@@ -7,6 +7,7 @@ import { getCurrentModel, setCurrentModel } from "./modelLoader";
 // Стек історії
 let undoStack = [];
 let redoStack = [];
+let historyCallback = null;
 
 /**
  * Глибоке копіювання моделі.
@@ -17,7 +18,7 @@ let redoStack = [];
  *  - ієрархію
  */
 function cloneModel(model) {
-    return model.clone(true);
+    return model?.clone(true);
 }
 
 /**
@@ -40,6 +41,7 @@ export function pushState(label = "") {
 
     // новий state → redo очищається
     redoStack = [];
+    notifyHistory();
 }
 
 /**
@@ -52,12 +54,16 @@ export function undo() {
     if (undoStack.length === 0 || !current) return false;
 
     const last = undoStack.pop();
-    redoStack.push(cloneModel(current));
+    redoStack.push({ model: cloneModel(current) });
+    notifyHistory();
 
     // замінюємо модель у сцені
     scene.remove(current);
 
     const restored = cloneModel(last.model);
+    
+    if (!restored) return false;
+
     scene.add(restored);
 
     setCurrentModel(restored);
@@ -76,11 +82,15 @@ export function redo() {
     if (redoStack.length === 0 || !current) return false;
 
     const next = redoStack.pop();
-    undoStack.push(cloneModel(current));
+    undoStack.push({ model: cloneModel(current) });
+    notifyHistory();
 
     scene.remove(current);
 
     const restored = cloneModel(next.model);
+    
+    if (!restored) return false;
+
     scene.add(restored);
 
     setCurrentModel(restored);
@@ -95,6 +105,8 @@ export function redo() {
 export function clearHistory() {
     undoStack = [];
     redoStack = [];
+
+    notifyHistory();
 }
 
 /**
@@ -106,4 +118,20 @@ export function canUndo() {
 
 export function canRedo() {
     return redoStack.length > 0;
+}
+
+
+export function subscribeHistory(cb) {
+    historyCallback = cb;
+
+    return () => {
+        historyCallback = null;
+    }
+}
+
+function notifyHistory() {
+    historyCallback?.({
+        canUndo: canUndo(),
+        canRedo: canRedo()
+    });
 }

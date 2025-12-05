@@ -110,3 +110,7 @@ export function disposeTransform() {
     if (!transformControls) return;
     detachTransform();
 }
+
+export function getTransformControls() {
+    return transformControls;
+}

@@ -1,7 +1,11 @@
 // src/viewer/core/pivot.js
+
 import * as THREE from "three";
 import { getSceneState } from "./initScene";
 import { getCurrentModel } from "./modelLoader";
+import { getTransformControls } from "./transform";
+import { getControls } from "./controls"; // orbitControls
+
 
 // =====================================================================
 // -------------------------   STATE   ----------------------------------
@@ -29,9 +33,24 @@ export function handlePivotPlacement(point) {
     if (!pivotMode) return false;
 
     placePivotMarker(point);
-    pivotMode = false; // автоматично вимикаємо режим
+
+    // TransformControls — тепер доступні!
+    const transformControls = getTransformControls();
+    if (transformControls) {
+        transformControls.position.copy(point);
+    }
+
+    // OrbitControls — крутити сцену відносно pivot
+    const orbitControls = getControls();
+    if (orbitControls) {
+        orbitControls.target.copy(point);
+        orbitControls.update();
+    }
+
+    pivotMode = false;
     return true;
 }
+
 
 /**
  * Повертає позицію півота у world-space.
@@ -55,21 +74,29 @@ export function getPivotMarkerMesh() {
 // =====================================================================
 
 function placePivotMarker(point) {
-    const { scene } = getSceneState();
+    // const { scene } = getSceneState();
+    const { model } = getCurrentModel();
+
+    if (!model) return
 
     if (!pivotMarker) {
         pivotMarker = createPivotMarker();
-        scene.add(pivotMarker);
+        // scene.add(pivotMarker);
+        model.add(pivotMarker);
+        // компенсуємо масштаб моделі
+        const invScale = 1 / model.scale.x;
+        pivotMarker.scale.set(invScale, invScale, invScale);
     }
 
-    pivotMarker.position.copy(point);
+    // pivotMarker.position.copy(point);
+    pivotMarker.position.copy(model.worldToLocal(point.clone()));
     pivotMarker.visible = true;
 
     console.log("Pivot set at:", point);
 }
 
 function createPivotMarker() {
-    const size = 0.05;
+    const size = 0.1;
 
     // Хрестик
     const mat = new THREE.LineBasicMaterial({ color: 0xff4444 });
@@ -105,4 +132,58 @@ function createPivotMarker() {
 
     g.visible = false;
     return g;
+}
+
+export function movePivot(delta) {
+    if (!pivotMarker) return;
+
+    // 1) поточна позиція pivot
+    const pos = new THREE.Vector3();
+    pivotMarker.getWorldPosition(pos);
+
+    // 2) нова позиція
+    pos.y += delta;
+
+    // 3) оновити pivot marker
+    placePivotMarker(pos);
+
+    // 4) РУХ МОДЕЛІ НА ТУ САМУ ДЕЛЬТУ
+    const model = getCurrentModel();
+    if (model) {
+        model.position.y += delta;
+    }
+
+    // 5) оновити transformControls
+    const transformControls = getTransformControls();
+    if (transformControls) {
+        transformControls.position.copy(pos);
+    }
+
+    // 6) оновити центр обертання
+    const orbitControls = getControls();
+    if (orbitControls) {
+        orbitControls.target.copy(pos);
+        orbitControls.update();
+    }
+}
+
+
+// AUTOMOVING PIVOT ALONG Y-AXIS WHEN MODEL MOVES UP/DOWN
+let pivotMoveInterval = null;
+
+export function pivotMoveHoldStart(delta) {
+    // одразу робимо один крок
+    movePivot(delta);
+
+    // запускаємо інтервал
+    pivotMoveInterval = setInterval(() => {
+        movePivot(delta);
+    }, 50); // інтервал 50 мс – як у rotate
+}
+
+export function pivotMoveHoldStop() {
+    if (pivotMoveInterval) {
+        clearInterval(pivotMoveInterval);
+        pivotMoveInterval = null;
+    }
 }
