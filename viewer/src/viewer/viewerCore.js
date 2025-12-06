@@ -11,6 +11,8 @@ import { loadModel, getCurrentModel } from "./core/modelLoader";
 
 import { raycastFromMouseEvent } from "./core/raycast";
 
+import { enableCrop, applyCrop, cancelCrop, undoLastCrop } from "./core/crop";
+
 import { 
     setPivotMode,
     handlePivotPlacement,
@@ -253,6 +255,24 @@ const viewerCore = {
 
     subscribeHistory(cb) {
         return subscribeHistory(cb);
+    },
+
+    // CROP
+    startCrop() {
+        detachTransform();      // прибираємо гізмо трансформу
+        enableCrop();           // вмикаємо cropBox
+    },
+
+    finishCrop() {
+        applyCrop();
+    },
+
+    cancelCrop() {
+        cancelCrop();
+    },
+
+    undoCrop() {
+        undoLastCrop();
     }
 };
 

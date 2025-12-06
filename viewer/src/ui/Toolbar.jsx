@@ -17,6 +17,7 @@ import {
 
 import { PivotMenu } from "./PivotMenu";
 import { EditMenu } from "./EditMenu";
+import { CropMenu } from "./CropMenu";
 
 import viewerCore from "../viewer/viewerCore";
 
@@ -210,13 +211,7 @@ export default function Toolbar() {
         </Button>
 
         {/* CROP ---------------------------------------------------------- */}
-        <Button
-          variant="subtle"
-          leftSection={<IconCrop size={16} />}
-          onClick={() => viewerCore.attachTransformToModel()}
-        >
-          Crop (activate in viewerCore)
-        </Button>
+        <CropMenu />
 
         {/* EXPORT -------------------------------------------------------- */}
         <Button

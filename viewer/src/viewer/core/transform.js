@@ -28,7 +28,7 @@ async function loadTransformControls() {
  * Викликається один раз у initScene()
  */
 export async function initTransformControls() {
-    const { scene, camera, renderer } = getSceneState();
+    const { camera, renderer } = getSceneState();
     await loadTransformControls();
 
     transformControls = new TransformControlsClass(camera, renderer.domElement);
@@ -37,12 +37,9 @@ export async function initTransformControls() {
     transformControls.enabled = false;
     transformControls.visible = false;
 
-    // Блокуємо OrbitControls під час drag
     transformControls.addEventListener("dragging-changed", e => {
         getControls().enabled = !e.value;
     });
-
-    scene.add(transformControls);
 }
 
 /**
@@ -54,6 +51,11 @@ export function attachTransform(obj) {
     detachTransform(); // очистимо попередній
 
     attachedObject = obj;
+
+    const { scene } = getSceneState();
+
+    scene.add(transformControls);     // додаємо тільки зараз!
+
     transformControls.attach(obj);
     transformControls.visible = true;
     transformControls.enabled = true;
@@ -65,10 +67,13 @@ export function attachTransform(obj) {
 export function detachTransform() {
     if (!transformControls) return;
 
+    const { scene } = getSceneState();
+
     transformControls.detach();
     transformControls.visible = false;
     transformControls.enabled = false;
 
+    scene.remove(transformControls);   // ВАЖЛИВО!
     attachedObject = null;
 }
 

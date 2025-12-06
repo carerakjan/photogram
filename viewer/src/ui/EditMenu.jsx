@@ -25,7 +25,7 @@ export function EditMenu() {
         <Menu position="bottom-start" withinPortal>
             <Menu.Target>
                 <Button
-                    variant="light"
+                    variant="subtle"
                     radius="md"
                     leftSection={<IconEdit size={18} />}
                 >

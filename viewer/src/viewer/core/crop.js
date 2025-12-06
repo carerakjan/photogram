@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { getSceneState } from "./initScene";
 import { getCurrentModel } from "./modelLoader";
 import { getControls } from "./controls";
+import { detachTransform } from "./transform";
+
 
 let cropBox = null;
 let cropControls = null;
@@ -18,7 +20,12 @@ export function enableCrop() {
 
     const { scene, camera, renderer } = getSceneState();
 
+    // 💥 Очистити попередній cropBox/cropControls перед новим crop
     removeExistingCropTools();
+    cropActive = true;
+
+    // 💥 Оновити матриці перед отриманням bounding box
+    obj.updateMatrixWorld(true);
 
     // готуємо crop-box
     const box = new THREE.Box3().setFromObject(obj);
@@ -42,6 +49,8 @@ export function enableCrop() {
         depthWrite: false,
         side: THREE.DoubleSide
     });
+
+    detachTransform(); // НЕ дозволяємо TransformControls заважати Crop
 
     cropBox = new THREE.Mesh(geom, mat);
 
@@ -81,6 +90,7 @@ export function enableCrop() {
 
     // TransformControls
     const { camera: cam, renderer: rend } = getSceneState();
+    
     const TransformControls = require("three/examples/jsm/controls/TransformControls.js").TransformControls;
     cropControls = new TransformControls(cam, rend.domElement);
 
@@ -185,9 +195,14 @@ export function undoLastCrop() {
 
     if (!previousObj || !current) return;
 
+    // повертаємо стару модель
     scene.remove(current);
     scene.add(previousObj);
+
+    // 💥 ПОВНЕ очищення crop стану
+    removeExistingCropTools();
 }
+
 
 export function setPivotMarker(marker) {
     pivotMarker = marker;
@@ -201,15 +216,21 @@ function removeExistingCropTools() {
     if (cropBox) {
         scene.remove(cropBox);
         cropBox.geometry?.dispose?.();
-        if (cropBox.material?.dispose) cropBox.material.dispose();
+        cropBox.material?.dispose?.();
         cropBox = null;
     }
 
     if (cropControls) {
+        cropControls.detach();
         scene.remove(cropControls);
         cropControls.dispose?.();
         cropControls = null;
     }
-
+    
     cropActive = false;
+}
+
+
+export function cancelCrop() {
+    removeExistingCropTools();
 }
