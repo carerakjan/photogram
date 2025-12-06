@@ -12,12 +12,11 @@ import {
   IconCrop,
   IconDownload,
   IconRefresh,
-  IconArrowBackUp,
-  IconArrowForwardUp,
   IconFileUpload
 } from "@tabler/icons-react";
 
 import { PivotMenu } from "./PivotMenu";
+import { EditMenu } from "./EditMenu";
 
 import viewerCore from "../viewer/viewerCore";
 
@@ -25,16 +24,6 @@ export default function Toolbar() {
   const [rotationStep, setRotationStep] = useState(1);
   const [calibrateOpen, setCalibrateOpen] = useState(false);
   const [realMM, setRealMM] = useState("");
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
-
-  useEffect(() => {
-      return viewerCore.subscribeHistory(({ canUndo, canRedo }) => {
-          setCanUndo(canUndo);
-          setCanRedo(canRedo);
-      });
-  }, []);
-
 
   return (
     <>
@@ -239,23 +228,7 @@ export default function Toolbar() {
         </Button>
 
         {/* UNDO / REDO --------------------------------------------------- */}
-        <Button
-          variant="default"
-          disabled={!canUndo}
-          leftSection={<IconArrowBackUp size={16} />}
-          onClick={() => viewerCore.undo()}
-        >
-          Undo
-        </Button>
-
-        <Button
-          variant="default"
-          disabled={!canRedo}
-          leftSection={<IconArrowForwardUp size={16} />}
-          onClick={() => viewerCore.redo()}
-        >
-          Redo
-        </Button>
+        <EditMenu />
       </Group>
 
       {/* ===================== CALIBRATION POPUP ======================== */}
