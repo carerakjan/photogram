@@ -292,3 +292,16 @@ function removeExistingCropTools() {
     }
 }
 
+export function setCropModeTranslate() {
+    if (!cropControls || !cropBox) return;
+
+    cropControls.setMode("translate"); // 🔥 рухаємо CropBox
+}
+
+export function setCropModeScale() {
+    if (!cropControls || !cropBox) return;
+
+    cropControls.setMode("scale"); // 🔥 масштабування CropBox
+}
+
+

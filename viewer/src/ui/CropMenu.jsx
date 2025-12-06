@@ -1,6 +1,13 @@
 import React from "react";
-import { Menu, Button } from "@mantine/core";
-import { IconCrop, IconCheck, IconX, IconArrowBackUp } from "@tabler/icons-react";
+import { Menu, Button, Divider } from "@mantine/core";
+import { 
+    IconCrop,
+    IconCheck,
+    IconX,
+    IconArrowBackUp,
+    IconArrowsMove,
+    IconResize
+} from "@tabler/icons-react";
 
 import viewerCore from "../viewer/viewerCore";
 
@@ -33,11 +40,19 @@ export function CropMenu() {
                     Apply Crop
                 </Menu.Item>
 
-                <Menu.Item
-                    leftSection={<IconX size={16} />}
-                    onClick={() => viewerCore.cancelCrop()}
+
+                <Menu.Item 
+                    leftSection={<IconArrowsMove size={14} />}
+                    onClick={() => viewerCore.cropTranslate()}
                 >
-                    Cancel
+                    Move Crop Box
+                </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconResize size={14} />}
+                    onClick={() => viewerCore.cropScale()}
+                >
+                    Scale Crop Box
                 </Menu.Item>
 
                 <Menu.Item
@@ -45,6 +60,16 @@ export function CropMenu() {
                     onClick={() => viewerCore.undoCrop()}
                 >
                     Undo Last Crop
+                </Menu.Item>
+
+                <Divider />
+
+                <Menu.Item
+                color="red"
+                    leftSection={<IconX size={16} />}
+                    onClick={() => viewerCore.cancelCrop()}
+                >
+                    Cancel
                 </Menu.Item>
 
             </Menu.Dropdown>

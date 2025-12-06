@@ -11,7 +11,14 @@ import { loadModel, getCurrentModel } from "./core/modelLoader";
 
 import { raycastFromMouseEvent } from "./core/raycast";
 
-import { enableCrop, applyCrop, cancelCrop, undoLastCrop } from "./core/crop";
+import {
+    enableCrop,
+    applyCrop,
+    cancelCrop,
+    undoLastCrop,
+    setCropModeTranslate,
+    setCropModeScale
+} from "./core/crop";
 
 import { 
     setPivotMode,
@@ -273,6 +280,14 @@ const viewerCore = {
 
     undoCrop() {
         undoLastCrop();
+    },
+
+    cropTranslate() {
+        setCropModeTranslate();
+    },
+
+    cropScale() {
+        setCropModeScale();
     }
 };
 

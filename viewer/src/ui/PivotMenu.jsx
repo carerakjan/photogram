@@ -19,7 +19,7 @@ export function PivotMenu() {
             closeOnItemClick={false} // меню не закривається
         >
             <Menu.Target>
-                <Button variant="subtle" size="xs" leftSection={<IconTarget size={16} />}>
+                <Button variant="subtle" leftSection={<IconTarget size={16} />}>
                     Pivot
                 </Button>
             </Menu.Target>
