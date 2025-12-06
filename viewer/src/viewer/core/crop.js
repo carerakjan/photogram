@@ -292,32 +292,3 @@ function removeExistingCropTools() {
     }
 }
 
-export function undoLastCrop() {
-    const { scene } = getSceneState();
-
-    if (cropHistory.length === 0) return;
-
-    const previousObj = cropHistory.pop();
-    const current = getCurrentModel();
-
-    if (!previousObj || !current) return;
-
-    // Зняти поточну модель
-    scene.remove(current);
-
-    // Додати назад попередню модель
-    scene.add(previousObj);
-
-    // 🔥 ОБОВʼЯЗКОВО: оновити активну модель
-    setCurrentModel(previousObj);
-
-    // 🔥 Оновити матриці та видимість
-    previousObj.updateMatrixWorld(true);
-    previousObj.traverse(n => {
-        if (n.isMesh) n.visible = true;
-    });
-
-    // Повністю почистити crop-стан
-    removeExistingCropTools();
-    cropActive = false;
-}
