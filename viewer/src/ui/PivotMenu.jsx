@@ -3,7 +3,8 @@ import {
     IconArrowUp,
     IconArrowDown,
     IconTarget,
-    IconCrosshair
+    IconCrosshair,
+    IconRefresh
 } from "@tabler/icons-react";
 import React, { useState } from "react";
 import viewerCore from "../viewer/viewerCore";
@@ -67,6 +68,13 @@ export function PivotMenu() {
                     onClick={() => viewerCore.movePivot(-step)}
                 >
                     Pivot Down
+                </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconRefresh size={16} />}
+                    onClick={() => viewerCore.flatten()}
+                    >
+                    Flatten
                 </Menu.Item>
 
 

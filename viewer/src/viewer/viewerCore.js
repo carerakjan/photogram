@@ -197,23 +197,38 @@ const viewerCore = {
     // -------------------------------------------------------------------
     // TRANSFORM CONTROLS
     // -------------------------------------------------------------------
-    attachTransformToModel() {
+
+    transformTranslate() {
+        cancelCrop?.();
         const model = getCurrentModel();
         if (!model) return;
+
         attachTransform(model);
+        setTransformMode("translate");
     },
 
-    detachTransform() {
+    transformRotate() {
+        cancelCrop?.();
+        const model = getCurrentModel();
+        if (!model) return;
+
+        attachTransform(model);
+        setTransformMode("rotate");
+    },
+
+    transformScale() {
+        cancelCrop?.();
+        const model = getCurrentModel();
+        if (!model) return;
+
+        attachTransform(model);
+        setTransformMode("scale");
+    },
+
+    transformOff() {
         detachTransform();
     },
 
-    setTransformMode(mode) {
-        setTransformMode(mode); // "translate" | "rotate" | "scale"
-    },
-
-    updateTransform() {
-        updateTransformScale();
-    },
 
     // -------------------------------------------------------------------
     // GEOMETRY OPERATIONS

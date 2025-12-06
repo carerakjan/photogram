@@ -9,10 +9,10 @@ import {
   IconRuler,
   IconScanEye,
   IconBox,
-  IconCrop,
   IconDownload,
   IconRefresh,
-  IconFileUpload
+  IconFileUpload,
+  IconShapeOff
 } from "@tabler/icons-react";
 
 import { PivotMenu } from "./PivotMenu";
@@ -68,23 +68,27 @@ export default function Toolbar() {
           </Menu.Target>
           <Menu.Dropdown>
             <Menu.Item leftSection={<IconArrowsMove size={14} />}
-              onClick={() => viewerCore.setTransformMode("translate")}>
+              onClick={() => viewerCore.transformTranslate()}>
               Move
             </Menu.Item>
 
             <Menu.Item leftSection={<IconRotateClockwise size={14} />}
-              onClick={() => viewerCore.setTransformMode("rotate")}>
+              onClick={() => viewerCore.transformRotate()}>
               Rotate
             </Menu.Item>
 
             <Menu.Item leftSection={<IconResize size={14} />}
-              onClick={() => viewerCore.setTransformMode("scale")}>
+              onClick={() => viewerCore.transformScale()}>
               Scale
             </Menu.Item>
 
             <Divider />
 
-            <Menu.Item color="red" onClick={() => viewerCore.detachTransform()}>
+            <Menu.Item
+              leftSection={<IconShapeOff size={14} />}
+              color="red"
+              onClick={() => viewerCore.transformOff()}
+            >
               Hide Gizmo
             </Menu.Item>
           </Menu.Dropdown>
@@ -191,15 +195,6 @@ export default function Toolbar() {
 
         {/* PIVOT --------------------------------------------------------- */}
         <PivotMenu />
-
-        {/* FLATTEN ------------------------------------------------------- */}
-        <Button
-          variant="subtle"
-          leftSection={<IconRefresh size={16} />}
-          onClick={() => viewerCore.flatten()}
-        >
-          Flatten
-        </Button>
 
         {/* GRID & AXES --------------------------------------------------- */}
         <Button variant="light" onClick={() => viewerCore.toggleGrid()}>
