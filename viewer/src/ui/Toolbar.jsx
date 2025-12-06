@@ -1,7 +1,7 @@
 // src/ui/Toolbar.jsx
 
 import React, { useState, useEffect } from "react";
-import { Group, Button, Menu, Divider, NumberInput, Modal } from "@mantine/core";
+import { Group, Button, Menu, Divider, NumberInput, Modal, Image } from "@mantine/core";
 import {
   IconArrowsMove,
   IconRotateClockwise,
@@ -48,6 +48,16 @@ export default function Toolbar() {
           zIndex: 20,
         }}
       >
+        {/*LOGO*/}
+        <Image
+          src="./logo.png"
+          width={32}
+          height={32}
+          fit="contain"
+          style={{ cursor: "pointer", marginRight: "16px" }}
+          onClick={() => console.log("Logo clicked")}
+        />
+
         {/* LOAD MODEL --------------------------------------------------- */}
         <Button
           leftSection={<IconFileUpload size={16} />}
