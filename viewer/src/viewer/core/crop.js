@@ -1,10 +1,9 @@
 // src/viewer/core/crop.js
 import * as THREE from "three";
 import { getSceneState } from "./initScene";
-import { getCurrentModel } from "./modelLoader";
+import { getCurrentModel, setCurrentModel } from "./modelLoader";
 import { getControls } from "./controls";
 import { detachTransform } from "./transform";
-
 
 let cropBox = null;
 let cropControls = null;
@@ -12,33 +11,42 @@ let cropActive = false;
 let cropHistory = [];
 let pivotMarker = null;
 
-// =============== API (експорт) ===============
+// =============== API ===============
 
+/**
+ * Старт режиму Crop:
+ * - створює CropBox навколо поточної моделі
+ * - відносно центра або pivotMarker
+ * - підключає TransformControls до CropBox
+ */
 export function enableCrop() {
     const obj = getCurrentModel();
     if (!obj) return;
 
     const { scene, camera, renderer } = getSceneState();
 
-    // 💥 Очистити попередній cropBox/cropControls перед новим crop
+    // Очистити попередні інструменти crop
     removeExistingCropTools();
     cropActive = true;
 
-    // 💥 Оновити матриці перед отриманням bounding box
+    // Оновити матриці і зробити всі частини моделі видимими
     obj.updateMatrixWorld(true);
+    obj.traverse(n => {
+        if (n.isMesh) n.visible = true;
+    });
 
-    // готуємо crop-box
+    // Bounding box моделі
     const box = new THREE.Box3().setFromObject(obj);
     const size = box.getSize(new THREE.Vector3());
     const modelCenter = box.getCenter(new THREE.Vector3());
 
-    // pivot (або центр моделі)
+    // Pivot або центр моделі
     let pivotPos = modelCenter.clone();
     if (pivotMarker) {
         pivotMarker.getWorldPosition(pivotPos);
     }
 
-    // створюємо геометрію
+    // Геометрія CropBox
     const geom = new THREE.BoxGeometry(size.x, size.y, size.z);
     geom.computeBoundingBox();
 
@@ -50,25 +58,30 @@ export function enableCrop() {
         side: THREE.DoubleSide
     });
 
-    detachTransform(); // НЕ дозволяємо TransformControls заважати Crop
+    // Вимикаємо TransformControls моделі, щоб не конфліктували
+    detachTransform();
 
     cropBox = new THREE.Mesh(geom, mat);
 
-    // правильне позиціонування відносно pivot
+    // Позиціонування CropBox відносно pivot
     const offset = new THREE.Vector3().subVectors(modelCenter, pivotPos);
     cropBox.position.copy(modelCenter).sub(offset);
 
     scene.add(cropBox);
 
-    // ребра
+    // Обводка
     const edges = new THREE.EdgesGeometry(geom);
     const edgeLines = new THREE.LineSegments(
         edges,
-        new THREE.LineBasicMaterial({ color: 0x00ff00, opacity: 0.85, transparent: true })
+        new THREE.LineBasicMaterial({
+            color: 0x00ff00,
+            opacity: 0.85,
+            transparent: true
+        })
     );
     cropBox.add(edgeLines);
 
-    // діагоналі
+    // Діагоналі
     const bb = geom.boundingBox;
     const min = bb.min.clone();
     const max = bb.max.clone();
@@ -81,37 +94,48 @@ export function enableCrop() {
     ];
 
     const diagGeom = new THREE.BufferGeometry();
-    diagGeom.setAttribute("position", new THREE.Float32BufferAttribute(diagVerts, 3));
+    diagGeom.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(diagVerts, 3)
+    );
+
     const diagLines = new THREE.LineSegments(
         diagGeom,
-        new THREE.LineBasicMaterial({ color: 0x00ff00, opacity: 0.45, transparent: true })
+        new THREE.LineBasicMaterial({
+            color: 0x00ff00,
+            opacity: 0.45,
+            transparent: true
+        })
     );
     cropBox.add(diagLines);
 
-    // TransformControls
-    const { camera: cam, renderer: rend } = getSceneState();
-    
-    const TransformControls = require("three/examples/jsm/controls/TransformControls.js").TransformControls;
-    cropControls = new TransformControls(cam, rend.domElement);
+    // TransformControls для CropBox
+    const TransformControls =
+        require("three/examples/jsm/controls/TransformControls.js")
+            .TransformControls;
 
+    cropControls = new TransformControls(camera, renderer.domElement);
     cropControls.attach(cropBox);
     cropControls.setMode("scale");
     cropControls.setSpace("local");
 
-    // адаптивний розмір гізмо
+    // Адаптивний розмір гізмо
     const diag = size.length();
     cropControls.size = Math.max(diag * 0.12, 0.8);
 
     scene.add(cropControls);
 
-    // блокуємо OrbitControls під час drag
+    // Блокуємо OrbitControls під час drag
     cropControls.addEventListener("dragging-changed", e => {
         getControls().enabled = !e.value;
     });
-
-    cropActive = true;
 }
 
+/**
+ * Застосувати Crop:
+ * - Обрізає геометрію моделі всередині CropBox
+ * - Поточний стан моделі пушиться в cropHistory для undo
+ */
 export function applyCrop() {
     const obj = getCurrentModel();
     const { scene } = getSceneState();
@@ -124,23 +148,25 @@ export function applyCrop() {
     const cropWorldBox = new THREE.Box3().setFromObject(cropBox);
     const invWorldMatrix = new THREE.Matrix4();
 
-    // запамʼятовуємо геометрію для Undo
+    // Запамʼятати моделі перед crop для undo
     cropHistory.push(obj.clone(true));
 
     obj.traverse(node => {
         if (!node.isMesh || !node.geometry) return;
 
-        const geom = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone();
+        const geom = node.geometry.index
+            ? node.geometry.toNonIndexed()
+            : node.geometry.clone();
         const posAttr = geom.attributes.position;
 
         const worldMatrix = node.matrixWorld.clone();
+        invWorldMatrix.copy(worldMatrix).invert();
+
         const newPositions = [];
 
-        let v1 = new THREE.Vector3();
-        let v2 = new THREE.Vector3();
-        let v3 = new THREE.Vector3();
-
-        invWorldMatrix.copy(worldMatrix).invert();
+        const v1 = new THREE.Vector3();
+        const v2 = new THREE.Vector3();
+        const v3 = new THREE.Vector3();
 
         for (let i = 0; i < posAttr.count; i += 3) {
             v1.fromBufferAttribute(posAttr, i);
@@ -171,12 +197,17 @@ export function applyCrop() {
 
         if (newPositions.length > 0) {
             const newGeom = new THREE.BufferGeometry();
-            newGeom.setAttribute("position", new THREE.Float32BufferAttribute(newPositions, 3));
+            newGeom.setAttribute(
+                "position",
+                new THREE.Float32BufferAttribute(newPositions, 3)
+            );
             newGeom.computeVertexNormals();
 
             node.geometry.dispose();
             node.geometry = newGeom;
+            node.visible = true;
         } else {
+            // Якщо трикутники не потрапили в CropBox — ховаємо mesh
             node.visible = false;
         }
     });
@@ -185,6 +216,11 @@ export function applyCrop() {
     cropActive = false;
 }
 
+/**
+ * Undo останнього Crop:
+ * - повертає попередню модель із cropHistory
+ * - оновлює currentModel у modelLoader
+ */
 export function undoLastCrop() {
     const { scene } = getSceneState();
 
@@ -195,17 +231,45 @@ export function undoLastCrop() {
 
     if (!previousObj || !current) return;
 
-    // повертаємо стару модель
+    // Зняти поточну модель
     scene.remove(current);
+
+    // Додати назад попередню модель
     scene.add(previousObj);
 
-    // 💥 ПОВНЕ очищення crop стану
+    // 🔥 ОБОВʼЯЗКОВО: оновити активну модель
+    setCurrentModel(previousObj);
+
+    // 🔥 Оновити матриці та видимість
+    previousObj.updateMatrixWorld(true);
+    previousObj.traverse(n => {
+        if (n.isMesh) n.visible = true;
+    });
+
+    // Повністю почистити crop-стан
     removeExistingCropTools();
+    cropActive = false;
 }
 
+export function cancelCrop() {
+    removeExistingCropTools();
+    cropActive = false;
+}
 
+/**
+ * Сюди передається pivotMarker з pivot.js,
+ * щоб CropBox міг будуватися відносно актуального pivot.
+ */
 export function setPivotMarker(marker) {
     pivotMarker = marker;
+}
+
+/**
+ * Може знадобитися у viewerCore / UI,
+ * щоб блокувати Transform, поки активний Crop.
+ */
+export function isCropActive() {
+    return cropActive;
 }
 
 // =============== HELPERS ===============
@@ -226,11 +290,34 @@ function removeExistingCropTools() {
         cropControls.dispose?.();
         cropControls = null;
     }
-    
-    cropActive = false;
 }
 
+export function undoLastCrop() {
+    const { scene } = getSceneState();
 
-export function cancelCrop() {
+    if (cropHistory.length === 0) return;
+
+    const previousObj = cropHistory.pop();
+    const current = getCurrentModel();
+
+    if (!previousObj || !current) return;
+
+    // Зняти поточну модель
+    scene.remove(current);
+
+    // Додати назад попередню модель
+    scene.add(previousObj);
+
+    // 🔥 ОБОВʼЯЗКОВО: оновити активну модель
+    setCurrentModel(previousObj);
+
+    // 🔥 Оновити матриці та видимість
+    previousObj.updateMatrixWorld(true);
+    previousObj.traverse(n => {
+        if (n.isMesh) n.visible = true;
+    });
+
+    // Повністю почистити crop-стан
     removeExistingCropTools();
+    cropActive = false;
 }
