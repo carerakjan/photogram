@@ -100,3 +100,12 @@ export function disposeSceneHelpers() {
     lights.forEach(light => scene.remove(light));
     lights = [];
 }
+
+export function isGridVisible() {
+    return gridHelper ? gridHelper.visible : true;
+}
+
+export function isAxesVisible() {
+    return axesHelper ? axesHelper.visible : true;
+}
+

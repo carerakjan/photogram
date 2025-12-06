@@ -3,7 +3,13 @@
 // ====== Scene & Core Modules ======
 import { initScene, disposeScene, getSceneState, animate } from "./core/initScene";
 
-import { initSceneHelpers, toggleGrid, toggleAxes } from "./core/helpers";
+import { 
+    initSceneHelpers,
+    toggleGrid,
+    toggleAxes,
+    isAxesVisible,
+    isGridVisible
+} from "./core/helpers";
 
 import { initControls } from "./core/controls";
 
@@ -243,10 +249,20 @@ const viewerCore = {
     // -------------------------------------------------------------------
     toggleGrid() {
         toggleGrid();
+        return isGridVisible();
     },
 
     toggleAxes() {
         toggleAxes();
+        return isAxesVisible();
+    },
+
+    getGridState() {
+        return isGridVisible();
+    },
+
+    getAxesState() {
+        return isAxesVisible();
     },
 
     // -------------------------------------------------------------------

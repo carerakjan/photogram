@@ -10,9 +10,10 @@ import {
   IconScanEye,
   IconBox,
   IconDownload,
-  IconRefresh,
   IconFileUpload,
-  IconShapeOff
+  IconShapeOff,
+  Icon3dRotate,
+  Icon3dCubeSphere
 } from "@tabler/icons-react";
 
 import { PivotMenu } from "./PivotMenu";
@@ -25,6 +26,9 @@ export default function Toolbar() {
   const [rotationStep, setRotationStep] = useState(1);
   const [calibrateOpen, setCalibrateOpen] = useState(false);
   const [realMM, setRealMM] = useState("");
+  const [gridVisible, setGridVisible] = useState(viewerCore.getGridState());
+  const [axesVisible, setAxesVisible] = useState(viewerCore.getAxesState());
+
 
   return (
     <>
@@ -196,17 +200,34 @@ export default function Toolbar() {
         {/* PIVOT --------------------------------------------------------- */}
         <PivotMenu />
 
+        {/* CROP ---------------------------------------------------------- */}
+        <CropMenu />
+
+        {/* UNDO / REDO --------------------------------------------------- */}
+        <EditMenu />
+
         {/* GRID & AXES --------------------------------------------------- */}
-        <Button variant="light" onClick={() => viewerCore.toggleGrid()}>
+        <Button
+            variant={gridVisible ? "light" : "subtle"}
+            leftSection={<Icon3dCubeSphere size={14} />}
+            onClick={() => {
+                const v = viewerCore.toggleGrid();
+                setGridVisible(v);
+            }}
+          >
           Grid
         </Button>
 
-        <Button variant="light" onClick={() => viewerCore.toggleAxes()}>
+        <Button 
+          variant={axesVisible ? "light" : "subtle"}
+          leftSection={<Icon3dRotate size={14} />}
+          onClick={() => {
+              const v = viewerCore.toggleAxes();
+              setAxesVisible(v);
+          }}
+        >
           Axes
         </Button>
-
-        {/* CROP ---------------------------------------------------------- */}
-        <CropMenu />
 
         {/* EXPORT -------------------------------------------------------- */}
         <Button
@@ -217,8 +238,6 @@ export default function Toolbar() {
           Export GLB
         </Button>
 
-        {/* UNDO / REDO --------------------------------------------------- */}
-        <EditMenu />
       </Group>
 
       {/* ===================== CALIBRATION POPUP ======================== */}
