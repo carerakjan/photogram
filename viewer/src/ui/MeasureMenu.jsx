@@ -6,12 +6,15 @@ import {
     IconBox,
     IconX,
     IconArrowsMove,
-    IconResize
+    IconResize,
+    IconRotateClockwise
 } from "@tabler/icons-react";
+import { useMeasureBox } from "./hooks/useMeasureBox";
 
 import viewerCore from "../viewer/viewerCore";
 
 export function MeasureMenu() {
+    const dims = useMeasureBox();
 
     return (
         <Menu shadow="md" width={220}>
@@ -46,6 +49,13 @@ export function MeasureMenu() {
                 </Menu.Item>
 
                 <Menu.Item
+                    leftSection={<IconRotateClockwise size={14} />}
+                    onClick={() => viewerCore.setMeasureBoxMode("rotate")}
+                >
+                    Rotate Box
+                </Menu.Item>
+
+                <Menu.Item
                     leftSection={<IconResize size={14} />}
                     onClick={() => viewerCore.setMeasureBoxMode("scale")}
                 >
@@ -61,6 +71,36 @@ export function MeasureMenu() {
                 >
                     Cancel
                 </Menu.Item>
+
+                {dims && (
+                    <>
+                        <Menu.Divider />
+
+                        <div
+                        style={{
+                            padding: "8px 14px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                            fontSize: 13,
+                        }}
+                        >
+                        {["X", "Y", "Z"].map((axis, i) => (
+                            <div
+                            key={axis}
+                            style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                opacity: 0.9,
+                            }}
+                            >
+                            <span>{axis}:</span>
+                            <b>{dims[axis.toLowerCase()].toFixed(1)} mm</b>
+                            </div>
+                        ))}
+                        </div>
+                    </>
+                    )}
             </Menu.Dropdown>
         </Menu>
     );

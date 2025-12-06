@@ -9,6 +9,8 @@ import * as THREE from "three";
 import { getSceneState } from "./initScene";
 import { getCurrentModel } from "./modelLoader";
 import { getControls } from "./controls";
+import { viewerEvents } from "../viewerCore";
+
 
 // ======================================================================
 // STATE
@@ -116,7 +118,9 @@ export function cancelMeasureBox() {
 
 export function setMeasureBoxMode(mode) {
     if (!boxControls) return;
-    boxControls.setMode(mode); // "translate" | "scale"
+    if (!["translate", "scale", "rotate"].includes(mode)) return;
+
+    boxControls.setMode(mode);
 }
 
 export function getMeasureBoxSizeMM() {

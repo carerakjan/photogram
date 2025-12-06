@@ -1,7 +1,7 @@
 // src/viewer/viewerCore.js
 
 // ====== Scene & Core Modules ======
-import { initScene, disposeScene, getSceneState, animate } from "./core/initScene";
+import { initScene, disposeScene, animate } from "./core/initScene";
 
 import { 
     initSceneHelpers,
@@ -73,6 +73,10 @@ import {
     canRedo,
     subscribeHistory
 } from "./core/history";
+
+import { EventEmitter } from "./core/EventEmitter";
+
+export const viewerEvents = new EventEmitter();
 
 // ===========================================================================
 //                         VIEWER CORE FACADE API
@@ -182,6 +186,10 @@ const viewerCore = {
 
     setMeasureBoxMode(mode) {
         setMeasureBoxMode(mode); // рекурсія в самого себе / або взагалі не було
+    },
+
+    getMeasureBoxSizeMM() {
+        return getMeasureBoxSizeMM();
     },
 
 

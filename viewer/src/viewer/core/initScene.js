@@ -2,6 +2,8 @@
 
 import * as THREE from "three";
 
+import viewerCore, { viewerEvents } from "../viewerCore";
+
 let scene, camera, renderer, container;
 
 export function initScene(target) {
@@ -32,6 +34,11 @@ export function initScene(target) {
 
 export function animate() {
     requestAnimationFrame(animate);
+
+    // 🔥 Передаємо Reactу поточний розмір MeasureBox
+    const dims = viewerCore.getMeasureBoxSizeMM?.();
+    viewerEvents.emit("measureBox:update", dims || null);
+    
     renderer.render(scene, camera);
 }
 
