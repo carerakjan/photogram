@@ -180,6 +180,22 @@ const viewerCore = {
         return getScaleFactor();
     },
 
+    // =============================
+    //    MEASUREMENT API
+    // =============================
+    startCalibration() {
+        enableMeasureCalibrationMode();
+    },
+
+    startMeasureBox() {
+        createMeasureBox();
+    },
+
+    cancelMeasureBox() {
+        destroyMeasureBox();
+    },
+
+
     // -------------------------------------------------------------------
     // ROTATION
     // -------------------------------------------------------------------

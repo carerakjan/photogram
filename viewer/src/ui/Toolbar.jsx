@@ -19,6 +19,7 @@ import {
 import { PivotMenu } from "./PivotMenu";
 import { EditMenu } from "./EditMenu";
 import { CropMenu } from "./CropMenu";
+import { MeasureMenu } from "./MeasureMenu";
 
 import viewerCore from "../viewer/viewerCore";
 
@@ -190,13 +191,14 @@ export default function Toolbar() {
         </Menu>
 
         {/* MEASUREMENT -------------------------------------------------- */}
-        <Button
+        {/* <Button
           variant="subtle"
           leftSection={<IconRuler size={16} />}
           onClick={() => viewerCore.startMeasure()}
         >
           Measure
-        </Button>
+        </Button> */}
+        <MeasureMenu />
 
         {/* CALIBRATION MODAL BUTTON from popup --------------------------- */}
         <Button
