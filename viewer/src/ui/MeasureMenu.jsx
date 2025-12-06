@@ -4,10 +4,14 @@ import {
     IconRuler,
     IconRulerMeasure,
     IconBox,
-    IconX
+    IconX,
+    IconArrowsMove,
+    IconResize
 } from "@tabler/icons-react";
 
-export function MeasureMenu({ viewerCore }) {
+import viewerCore from "../viewer/viewerCore";
+
+export function MeasureMenu() {
 
     return (
         <Menu shadow="md" width={220}>
@@ -32,6 +36,20 @@ export function MeasureMenu({ viewerCore }) {
                     onClick={() => viewerCore.startMeasureBox()}
                 >
                     Measure Box
+                </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconArrowsMove size={14} />}
+                    onClick={() => viewerCore.setMeasureBoxMode("translate")}
+                >
+                    Move Box
+                </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconResize size={14} />}
+                    onClick={() => viewerCore.setMeasureBoxMode("scale")}
+                >
+                    Scale Box
                 </Menu.Item>
 
                 <Divider />

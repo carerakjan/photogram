@@ -1,8 +1,11 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { CalibrationModal } from "./CalibrationModal";
+
 import viewerCore from "../viewerCore";
 
 export default function Viewer3D() {
   const mountRef = useRef(null);
+  const [showCalibrationModal, setShowCalibrationModal] = useState(false);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -25,14 +28,33 @@ export default function Viewer3D() {
   }, []);
 
   return (
-    <div
-      ref={mountRef}
-      onPointerDown={(ev) => viewerCore.onCanvasClick(ev)}
-      style={{
-        width: "100%",
-        height: "100vh",
-        overflow: "hidden",
-      }}
-    />
+    <>
+      <div
+        ref={mountRef}
+        onPointerDown={(e) => {
+            const result = viewerCore.onCanvasClick(e);
+
+            if (result?.calibration) {
+                setShowCalibrationModal(true);
+            }
+
+            if (result?.distanceMM) {
+                setMeasuredDistance(result.distanceMM);
+            }
+        }}
+
+        style={{
+          width: "100%",
+          height: "100vh",
+          overflow: "hidden",
+        }}
+      />
+      <CalibrationModal
+        opened={showCalibrationModal}
+        onClose={() => setShowCalibrationModal(false)}
+        onApply={(mm) => viewerCore.applyCalibration(mm)}
+      />
+    </>
+    
   );
 }

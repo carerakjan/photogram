@@ -36,12 +36,15 @@ import {
 } from "./core/pivot";
 
 import {
-    startMeasureMode,
-    stopMeasureMode,
-    handleSceneClick as measureHandle,
-    getScaleFactor,
-    applyCalibration
+  startCalibration,
+  applyCalibration,
+  handleCalibrationClick,
+  startMeasureBox,
+  cancelMeasureBox,
+  setMeasureBoxMode,
+  getMeasureBoxSizeMM
 } from "./core/measure";
+
 
 import {
     rotateModel,
@@ -57,8 +60,7 @@ import {
     initTransformControls,
     attachTransform,
     detachTransform,
-    setTransformMode,
-    updateTransformScale
+    setTransformMode
 } from "./core/transform";
 
 import { exportAsGLB } from "./core/export";
@@ -126,13 +128,9 @@ const viewerCore = {
         if (handlePivotPlacement(point)) return;
 
         // 2) Measurement mode
-        const m = measureHandle(point);
-        if (m === "CALIBRATION_REQUIRED") {
-            return { calibration: true };
-        }
-        if (m?.mm) {
-            return { distanceMM: m.mm };
-        }
+        const m = handleCalibrationClick(point);
+        if (m === "CALIBRATION_REQUIRED") return { calibration: true };
+        if (m?.mm) return { distanceMM: m.mm };
 
         return { clickedPoint: point };
     },
@@ -164,35 +162,26 @@ const viewerCore = {
     // -------------------------------------------------------------------
     // MEASUREMENT
     // -------------------------------------------------------------------
-    startMeasure() {
-        startMeasureMode();
+    startMeasureBox() {
+        this.disableAllTools();
+        startMeasureBox();
     },
 
-    stopMeasure() {
-        stopMeasureMode();
+
+    cancelMeasureBox() {
+        cancelMeasureBox();
+    },
+
+    startCalibration() {
+        startCalibration();        // ← твоя функція
     },
 
     applyCalibration(mm) {
-        applyCalibration(mm);
+        applyCalibration(mm);      // ← твоя функція з core/measure.js
     },
 
-    getScaleFactor() {
-        return getScaleFactor();
-    },
-
-    // =============================
-    //    MEASUREMENT API
-    // =============================
-    startCalibration() {
-        enableMeasureCalibrationMode();
-    },
-
-    startMeasureBox() {
-        createMeasureBox();
-    },
-
-    cancelMeasureBox() {
-        destroyMeasureBox();
+    setMeasureBoxMode(mode) {
+        setMeasureBoxMode(mode); // рекурсія в самого себе / або взагалі не було
     },
 
 
@@ -221,7 +210,7 @@ const viewerCore = {
     // -------------------------------------------------------------------
 
     transformTranslate() {
-        cancelCrop?.();
+        this.disableAllTools();
         const model = getCurrentModel();
         if (!model) return;
 
@@ -230,7 +219,7 @@ const viewerCore = {
     },
 
     transformRotate() {
-        cancelCrop?.();
+        this.disableAllTools();
         const model = getCurrentModel();
         if (!model) return;
 
@@ -239,7 +228,7 @@ const viewerCore = {
     },
 
     transformScale() {
-        cancelCrop?.();
+        this.disableAllTools();
         const model = getCurrentModel();
         if (!model) return;
 
@@ -313,9 +302,10 @@ const viewerCore = {
 
     // CROP
     startCrop() {
-        detachTransform();      // прибираємо гізмо трансформу
-        enableCrop();           // вмикаємо cropBox
+        this.disableAllTools();
+        enableCrop();
     },
+
 
     finishCrop() {
         applyCrop();
@@ -335,7 +325,23 @@ const viewerCore = {
 
     cropScale() {
         setCropModeScale();
+    },
+
+    // DISABLE ALL TOOLS: MEASURE, CROP, TRANSFORM
+    disableAllTools() {
+        // вимикаємо transform gizmo
+        detachTransform?.();
+
+        // вимикаємо crop
+        cancelCrop?.();
+
+        // вимикаємо measure box
+        cancelMeasureBox?.();
+
+        // калібрування теж має припинитися
+        // clearCalibration?.();
     }
+
 };
 
 export default viewerCore;
