@@ -39,8 +39,9 @@ export function startCalibration() {
 
 export function applyCalibration(realMM) {
     if (measurePoints.length < 2) return;
-    const d = measurePoints[0].distanceTo(measurePoints[1]);
-    if (d > 0) scaleFactor = realMM / d;
+
+    const dist = measurePoints[0].distanceTo(measurePoints[1]);
+    if (dist > 0) scaleFactor = realMM / dist;
 
     clearCalibration();
 }
@@ -55,11 +56,11 @@ export function handleCalibrationClick(worldPoint) {
     placeMeasureMarker(worldPoint);
 
     if (measurePoints.length === 2) {
-        const distModel = measurePoints[0].distanceTo(measurePoints[1]);
-        const distReal = distModel * scaleFactor;
+        const dModel = measurePoints[0].distanceTo(measurePoints[1]);
+        const dReal = dModel * scaleFactor;
 
         if (scaleFactor === 1) return "CALIBRATION_REQUIRED";
-        return { mm: distReal };
+        return { mm: dReal };
     }
 
     return true;
@@ -76,65 +77,60 @@ export function startMeasureBox() {
 
     const { scene, camera, renderer } = getSceneState();
 
-    // Build bounding box of model
     obj.updateMatrixWorld(true);
-    const modelBB = new THREE.Box3().setFromObject(obj);
-    const size = modelBB.getSize(new THREE.Vector3());
-    const center = modelBB.getCenter(new THREE.Vector3());
+    const bb = new THREE.Box3().setFromObject(obj);
+    const size = bb.getSize(new THREE.Vector3());
+    const center = bb.getCenter(new THREE.Vector3());
 
-    // Green semi-transparent box
     const geom = new THREE.BoxGeometry(size.x, size.y, size.z);
     const mat = new THREE.MeshBasicMaterial({
         color: 0x4da6ff,
         transparent: true,
-        opacity: 0.1
+        opacity: 0.15,
+        depthWrite: false
     });
 
     box = new THREE.Mesh(geom, mat);
     box.position.copy(center);
     scene.add(box);
 
-    // Gizmo
     const TransformControls =
         require("three/examples/jsm/controls/TransformControls.js")
             .TransformControls;
 
     boxControls = new TransformControls(camera, renderer.domElement);
     boxControls.attach(box);
-    boxControls.setMode("scale");
+    boxControls.setMode("scale"); // дефолт
     boxControls.setSpace("local");
-
-    scene.add(boxControls);
 
     boxControls.addEventListener("dragging-changed", e => {
         getControls().enabled = !e.value;
     });
+
+    scene.add(boxControls);
 }
 
 export function cancelMeasureBox() {
     clearMeasureBox();
 }
 
+export function setMeasureBoxMode(mode) {
+    if (!boxControls) return;
+    boxControls.setMode(mode); // "translate" | "scale"
+}
+
 export function getMeasureBoxSizeMM() {
     if (!box) return null;
 
-    const s = new THREE.Vector3();
-    box.scale.clone().multiply(box.geometry.parameters).toArray();
-
-    let dimsModel = new THREE.Vector3(
-        box.geometry.parameters.width * box.scale.x,
-        box.geometry.parameters.height * box.scale.y,
-        box.geometry.parameters.depth * box.scale.z
-    );
-
-    return dimsModel.multiplyScalar(scaleFactor);
+    const worldSize = getBoxWorldSize(box); // world units
+    return worldSize.multiplyScalar(scaleFactor); // → mm
 }
 
 // ======================================================================
-// INTERNAL HELPERS (NOT EXPORTED)
+// INTERNAL HELPERS
 // ======================================================================
 
-// --------------------------- CALIBRATION HELPERS ---------------------------
+// ---- Calibration ----
 
 function clearCalibration() {
     const { scene } = getSceneState();
@@ -159,16 +155,15 @@ function placeMeasureMarker(point) {
 
     measurePoints.push(point.clone());
 
-    const m = createMarker(point);
-    measureMarkers.push(m);
-    scene.add(m);
+    const marker = createMarker(point);
+    measureMarkers.push(marker);
+    scene.add(marker);
 
-    // If second point → create/update line
     if (measurePoints.length === 2) {
         if (!measureLine) {
-            const geom = new THREE.BufferGeometry().setFromPoints(measurePoints);
-            const mat = new THREE.LineBasicMaterial({ color: 0x00ff00 });
-            measureLine = new THREE.Line(geom, mat);
+            const g = new THREE.BufferGeometry().setFromPoints(measurePoints);
+            const m = new THREE.LineBasicMaterial({ color: 0x00ff00 });
+            measureLine = new THREE.Line(g, m);
             scene.add(measureLine);
         } else {
             measureLine.geometry.setFromPoints(measurePoints);
@@ -179,7 +174,6 @@ function placeMeasureMarker(point) {
 function createMarker(pos) {
     const group = new THREE.Group();
     const s = 0.01;
-
     const mat = new THREE.LineBasicMaterial({ color: 0x00ff00 });
 
     const h1 = new THREE.BufferGeometry().setFromPoints([
@@ -191,17 +185,14 @@ function createMarker(pos) {
         new THREE.Vector3(0, s, 0)
     ]);
 
-    const line1 = new THREE.Line(h1, mat);
-    const line2 = new THREE.Line(h2, mat);
-
-    group.add(line1);
-    group.add(line2);
+    group.add(new THREE.Line(h1, mat));
+    group.add(new THREE.Line(h2, mat));
     group.position.copy(pos);
 
     return group;
 }
 
-// --------------------------- MEASURE BOX HELPERS ---------------------------
+// ---- Measure Box ----
 
 function clearMeasureBox() {
     const { scene } = getSceneState();
@@ -222,37 +213,15 @@ function clearMeasureBox() {
     measureBoxActive = false;
 }
 
-// --------------------------- GLOBAL RESET ---------------------------
+function getBoxWorldSize(mesh) {
+    const bb = new THREE.Box3().setFromObject(mesh);
+    return bb.getSize(new THREE.Vector3());
+}
+
+// ---- Reset ----
 
 function clearAllStates() {
     clearCalibration();
     clearMeasureBox();
     measureMode = false;
-    measureBoxActive = false;
 }
-
-// ======================================================================
-// ANIMATION UPDATE (optional)
-// ======================================================================
-
-export function updateMeasureVisualization() {
-    const { camera } = getSceneState();
-
-    // scale markers dynamically
-    measureMarkers.forEach(m => {
-        const d = camera.position.distanceTo(m.position);
-        m.scale.setScalar(d * 0.02);
-    });
-
-    // update calibration line
-    if (measureLine && measurePoints.length === 2) {
-        measureLine.geometry.setFromPoints(measurePoints);
-        measureLine.geometry.attributes.position.needsUpdate = true;
-    }
-}
-
-export function setMeasureBoxMode(mode) {
-    if (!boxControls) return;
-    boxControls.setMode(mode);  // "translate" | "scale"
-}
-

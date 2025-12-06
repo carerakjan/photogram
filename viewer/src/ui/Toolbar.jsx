@@ -191,23 +191,7 @@ export default function Toolbar() {
         </Menu>
 
         {/* MEASUREMENT -------------------------------------------------- */}
-        {/* <Button
-          variant="subtle"
-          leftSection={<IconRuler size={16} />}
-          onClick={() => viewerCore.startMeasure()}
-        >
-          Measure
-        </Button> */}
         <MeasureMenu />
-
-        {/* CALIBRATION MODAL BUTTON from popup --------------------------- */}
-        <Button
-          variant="light"
-          leftSection={<IconScanEye size={16} />}
-          onClick={() => setCalibrateOpen(true)}
-        >
-          Calibrate
-        </Button>
 
         {/* PIVOT --------------------------------------------------------- */}
         <PivotMenu />
