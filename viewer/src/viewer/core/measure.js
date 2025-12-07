@@ -96,6 +96,21 @@ export function startMeasureBox() {
     box.position.copy(center);
     scene.add(box);
 
+    // -------------------------------
+    // ✨ Додаємо ребра (EdgesGeometry)
+    // -------------------------------
+    const edges = new THREE.EdgesGeometry(geom);
+    const edgeLines = new THREE.LineSegments(
+        edges,
+        new THREE.LineBasicMaterial({
+            color: 0x4da6ff,
+            linewidth: 1,
+            transparent: true,
+            opacity: 0.9
+        })
+    );
+    box.add(edgeLines);
+
     const TransformControls =
         require("three/examples/jsm/controls/TransformControls.js")
             .TransformControls;
