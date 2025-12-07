@@ -6,7 +6,7 @@ set -e
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-VIEWER_DIR="$PROJECT_ROOT/viewer"
+VIEWER_DIR="$PROJECT_ROOT/viewer/public"
 
 echo "==============================================="
 echo "   WebGL Viewer — Python HTTP server"
