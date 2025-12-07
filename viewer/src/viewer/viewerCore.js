@@ -45,15 +45,6 @@ import {
   getMeasureBoxSizeMM
 } from "./core/measure";
 
-
-import {
-    rotateModel,
-    clickRotate,
-    beginHoldRotate,
-    endHoldRotate,
-    setRotationStep
-} from "./core/rotate";
-
 import { flattenModel } from "./core/flattenModel";
 
 import {
@@ -195,27 +186,6 @@ const viewerCore = {
 
     getMeasureBoxSizeMM() {
         return getMeasureBoxSizeMM();
-    },
-
-
-    // -------------------------------------------------------------------
-    // ROTATION
-    // -------------------------------------------------------------------
-    rotateOnce(axis, direction) {
-        pushState("rotate");
-        clickRotate(axis, direction);
-    },
-
-    rotateHoldStart(axis, direction) {
-        beginHoldRotate(axis, direction);
-    },
-
-    rotateHoldStop() {
-        endHoldRotate();
-    },
-
-    setRotationStep(deg) {
-        setRotationStep(deg);
     },
 
     // -------------------------------------------------------------------

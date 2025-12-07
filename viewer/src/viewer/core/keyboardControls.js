@@ -12,10 +12,10 @@ const MOVE_STEP = 0.02;
 const MOVE_STEP_FINE = 0.002;
 
 const ROT_STEP = 0.03;
-const ROT_STEP_FINE = 0.005;
+const ROT_STEP_FINE = 0.002;
 
 const SCALE_STEP = 0.02;
-const SCALE_STEP_FINE = 0.003;
+const SCALE_STEP_FINE = 0.002;
 
 
 function handleKey(e) {

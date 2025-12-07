@@ -44,6 +44,7 @@ export function PivotMenu() {
 
                 {/* Встановити Pivot по кліку */}
                 <Menu.Item
+                    closeMenuOnClick={true}
                     leftSection={<IconCrosshair size={16} />}
                     onClick={() => viewerCore.enablePivotMode()}
                 >
