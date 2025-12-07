@@ -76,6 +76,9 @@ import {
 
 import { EventEmitter } from "./core/EventEmitter";
 
+import { initKeyboardControls } from "./core/keyboardControls";
+
+
 export const viewerEvents = new EventEmitter();
 
 // ===========================================================================
@@ -100,7 +103,9 @@ const viewerCore = {
         // 4. Ініціалізуємо TransformControls (обертання/переміщення моделі)
         initTransformControls();
 
-        // 5. Стартуємо безкінечний рендер-цикл
+        initKeyboardControls();
+
+        // Стартуємо безкінечний рендер-цикл
         animate();
     },
 

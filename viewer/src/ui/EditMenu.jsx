@@ -27,6 +27,7 @@ export function EditMenu() {
                 <Button
                     variant="subtle"
                     radius="md"
+                    disabled={true}
                     leftSection={<IconEdit size={18} />}
                 >
                     Edit

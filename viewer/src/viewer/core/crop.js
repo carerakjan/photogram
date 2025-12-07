@@ -4,6 +4,7 @@ import { getSceneState } from "./initScene";
 import { getCurrentModel, setCurrentModel } from "./modelLoader";
 import { getControls } from "./controls";
 import { detachTransform } from "./transform";
+import { setActiveTool, setActiveMode, clearActiveTool } from "./toolState";
 
 let cropBox = null;
 let cropControls = null;
@@ -118,6 +119,8 @@ export function enableCrop() {
     cropControls.attach(cropBox);
     cropControls.setMode("scale");
     cropControls.setSpace("local");
+
+    setActiveTool("cropBox", "scale");
 
     // Адаптивний розмір гізмо
     const diag = size.length();
@@ -254,6 +257,7 @@ export function undoLastCrop() {
 export function cancelCrop() {
     removeExistingCropTools();
     cropActive = false;
+    clearActiveTool();
 }
 
 /**
@@ -296,12 +300,17 @@ export function setCropModeTranslate() {
     if (!cropControls || !cropBox) return;
 
     cropControls.setMode("translate"); // 🔥 рухаємо CropBox
+    setActiveMode("translate");
 }
 
 export function setCropModeScale() {
     if (!cropControls || !cropBox) return;
 
     cropControls.setMode("scale"); // 🔥 масштабування CropBox
+    setActiveMode("scale");
 }
 
+export function getCropControls() {
+    return cropControls;
+}
 

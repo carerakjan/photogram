@@ -20,6 +20,8 @@ import { PivotMenu } from "./PivotMenu";
 import { EditMenu } from "./EditMenu";
 import { CropMenu } from "./CropMenu";
 import { MeasureMenu } from "./MeasureMenu";
+import { ShortcutsMenu } from "./ShortcutsMenu";
+
 
 import viewerCore from "../viewer/viewerCore";
 
@@ -82,6 +84,7 @@ export default function Toolbar() {
             </Button>
           </Menu.Target>
           <Menu.Dropdown>
+            <Menu.Label>Transformation Tools</Menu.Label>
             <Menu.Item leftSection={<IconArrowsMove size={14} />}
               onClick={() => viewerCore.transformTranslate()}>
               Move
@@ -198,6 +201,9 @@ export default function Toolbar() {
 
         {/* CROP ---------------------------------------------------------- */}
         <CropMenu />
+
+        {/* SHORTCUTS MENU ------------------------------------------------ */}
+        <ShortcutsMenu />
 
         {/* UNDO / REDO --------------------------------------------------- */}
         <EditMenu />

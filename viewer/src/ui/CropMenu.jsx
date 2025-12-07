@@ -25,7 +25,7 @@ export function CropMenu() {
             </Menu.Target>
 
             <Menu.Dropdown>
-
+                <Menu.Label>Crop Tools</Menu.Label>
                 <Menu.Item
                     leftSection={<IconCrop size={16} />}
                     onClick={() => viewerCore.startCrop()}

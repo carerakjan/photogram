@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { getSceneState } from "./initScene";
 import { getCurrentModel } from "./modelLoader";
 import { getControls } from "./controls";
-import { viewerEvents } from "../viewerCore";
+import { setActiveTool, setActiveMode, clearActiveTool } from "./toolState";
 
 
 // ======================================================================
@@ -105,6 +105,8 @@ export function startMeasureBox() {
     boxControls.setMode("scale"); // дефолт
     boxControls.setSpace("local");
 
+    setActiveTool("measureBox", "scale");
+
     boxControls.addEventListener("dragging-changed", e => {
         getControls().enabled = !e.value;
     });
@@ -121,6 +123,7 @@ export function setMeasureBoxMode(mode) {
     if (!["translate", "scale", "rotate"].includes(mode)) return;
 
     boxControls.setMode(mode);
+    setActiveMode(mode);
 }
 
 export function getMeasureBoxSizeMM() {
@@ -215,11 +218,16 @@ function clearMeasureBox() {
     }
 
     measureBoxActive = false;
+    clearActiveTool();
 }
 
 function getBoxWorldSize(mesh) {
     const bb = new THREE.Box3().setFromObject(mesh);
     return bb.getSize(new THREE.Vector3());
+}
+
+export function getMeasureBoxControls() {
+    return boxControls;
 }
 
 // ---- Reset ----

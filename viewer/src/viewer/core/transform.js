@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import { getSceneState } from "./initScene";
 import { getControls } from "./controls";
+import { setActiveTool, setActiveMode, clearActiveTool } from "./toolState";
+
 
 let transformControls = null;
 let attachedObject = null;
@@ -59,6 +61,8 @@ export function attachTransform(obj) {
     transformControls.attach(obj);
     transformControls.visible = true;
     transformControls.enabled = true;
+
+    setActiveTool("transform", transformControls.mode);
 }
 
 /**
@@ -75,6 +79,7 @@ export function detachTransform() {
 
     scene.remove(transformControls);   // ВАЖЛИВО!
     attachedObject = null;
+    clearActiveTool();
 }
 
 /**
@@ -83,6 +88,7 @@ export function detachTransform() {
 export function setTransformMode(mode) {
     if (!transformControls) return;
     transformControls.setMode(mode);
+    setActiveMode(mode);
 }
 
 /**
