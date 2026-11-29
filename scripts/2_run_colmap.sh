@@ -1,0 +1,162 @@
+#!/bin/bash
+set -euo pipefail
+
+############################################################
+#  COLMAP SPARSE + UNDISTORT (Docker, офіційний образ colmap/colmap)
+#
+#  input/images/  ->  workspace/database.db
+#                 ->  workspace/sparse/<N>/        (усі моделі від mapper)
+#                 ->  workspace/dense/             (найбільша модель після
+#                                                   андисторсії: images/ + sparse/,
+#                                                   це вхід для OpenMVS)
+#
+#  Параметри (змінні оточення):
+#    USE_GPU=1|0            GPU для SIFT, матчингу та bundle adjustment
+#    CAMERA_MODEL=OPENCV    модель камери (OPENCV / SIMPLE_RADIAL / PINHOLE ...)
+#    SINGLE_CAMERA=1        усі кадри з однієї камери (відео)
+#    MAX_IMAGE_SIZE=4096    максимальна сторона кадру для SIFT
+#    SEQ_OVERLAP=15         скільки сусідніх кадрів матчити
+#    MIN_NUM_MATCHES=15     мінімум матчів для пари в mapper
+############################################################
+
+source "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/lib/common.sh"
+
+CAMERA_MODEL="${CAMERA_MODEL:-OPENCV}"
+SINGLE_CAMERA="${SINGLE_CAMERA:-1}"
+MAX_IMAGE_SIZE="${MAX_IMAGE_SIZE:-4096}"
+SEQ_OVERLAP="${SEQ_OVERLAP:-15}"
+MIN_NUM_MATCHES="${MIN_NUM_MATCHES:-15}"
+NUM_THREADS="${NUM_THREADS:--1}"
+
+WS="$PROJECT_ROOT/workspace"
+IMG="$PROJECT_ROOT/input/images"
+
+banner "COLMAP SPARSE (Docker, $COLMAP_IMAGE)"
+echo "[*] Project root: $PROJECT_ROOT"
+echo "[*] Host:         $HOST_OS"
+echo "[*] GPU:          $([ "$USE_GPU" = "1" ] && echo "on (--gpus $DOCKER_GPUS)" || echo off)"
+echo "[*] Camera model: $CAMERA_MODEL"
+echo ""
+warn_if_slow_mount
+
+if ! ls "$IMG"/*.jpg >/dev/null 2>&1; then
+    echo "[!] No frames in $IMG. Run scripts/1_extract_frames.sh first."
+    exit 1
+fi
+
+colmap_run() {
+    docker_run "${DOCKER_GPU_ARGS[@]}" "$COLMAP_IMAGE" colmap "$@"
+}
+
+############################################################
+# 0. Визначаємо, які прапорці підтримує ця версія COLMAP.
+#    До 3.12: --SiftExtraction.use_gpu / --SiftMatching.use_gpu
+#    3.12+ та 4.x: --FeatureExtraction.use_gpu / --FeatureMatching.use_gpu
+############################################################
+EXTRACT_HELP="$(docker run --rm "$COLMAP_IMAGE" colmap feature_extractor -h 2>&1 || true)"
+MAPPER_HELP="$(docker run --rm "$COLMAP_IMAGE" colmap mapper -h 2>&1 || true)"
+
+if grep -q -- "--FeatureExtraction.use_gpu" <<<"$EXTRACT_HELP"; then
+    FE="FeatureExtraction"; FM="FeatureMatching"
+    echo "[*] COLMAP CLI: new option names (FeatureExtraction.* / FeatureMatching.*)"
+else
+    FE="SiftExtraction"; FM="SiftMatching"
+    echo "[*] COLMAP CLI: legacy option names (SiftExtraction.* / SiftMatching.*)"
+fi
+
+BA_GPU_ARGS=()
+if [ "$USE_GPU" = "1" ] && grep -q -- "--Mapper.ba_use_gpu" <<<"$MAPPER_HELP"; then
+    BA_GPU_ARGS=(--Mapper.ba_use_gpu 1 --Mapper.ba_gpu_index "$GPU_INDEX")
+fi
+
+if [ "$USE_GPU" = "1" ]; then
+    echo "[*] Checking GPU inside container..."
+    if ! docker run --rm "${DOCKER_GPU_ARGS[@]}" "$COLMAP_IMAGE" nvidia-smi -L; then
+        echo "[!] GPU is not visible in Docker. Check Docker Desktop + NVIDIA driver,"
+        echo "    or run on CPU: USE_GPU=0 bash scripts/2_run_colmap.sh"
+        exit 1
+    fi
+fi
+
+banner "Cleaning previous COLMAP results"
+rm -rf "$WS/database.db" "$WS/database.db-shm" "$WS/database.db-wal" "$WS/sparse" "$WS/dense"
+mkdir -p "$WS/sparse"
+
+############################################################
+# 1. FEATURE EXTRACTION
+############################################################
+banner "[1/4] feature_extractor"
+colmap_run feature_extractor \
+    --database_path /data/workspace/database.db \
+    --image_path /data/input/images \
+    --ImageReader.camera_model "$CAMERA_MODEL" \
+    --ImageReader.single_camera "$SINGLE_CAMERA" \
+    --$FE.use_gpu "$USE_GPU" \
+    --$FE.gpu_index "$GPU_INDEX" \
+    --$FE.max_image_size "$MAX_IMAGE_SIZE" \
+    --$FE.num_threads "$NUM_THREADS"
+
+############################################################
+# 2. SEQUENTIAL MATCHING (кадри з відео)
+############################################################
+banner "[2/4] sequential_matcher"
+colmap_run sequential_matcher \
+    --database_path /data/workspace/database.db \
+    --SequentialMatching.overlap "$SEQ_OVERLAP" \
+    --$FM.use_gpu "$USE_GPU" \
+    --$FM.gpu_index "$GPU_INDEX" \
+    --$FM.num_threads "$NUM_THREADS"
+
+############################################################
+# 3. MAPPER
+############################################################
+banner "[3/4] mapper"
+colmap_run mapper \
+    --database_path /data/workspace/database.db \
+    --image_path /data/input/images \
+    --output_path /data/workspace/sparse \
+    --Mapper.num_threads "$NUM_THREADS" \
+    --Mapper.min_num_matches "$MIN_NUM_MATCHES" \
+    "${BA_GPU_ARGS[@]}"
+
+############################################################
+# Вибір найбільшої моделі (за кількістю зареєстрованих кадрів;
+# images.bin росте лінійно з їх кількістю, тож беремо найбільший файл)
+############################################################
+best=""
+best_size=-1
+for d in "$WS"/sparse/*/; do
+    [ -f "$d/images.bin" ] || continue
+    size=$(wc -c < "$d/images.bin")
+    name=$(basename "$d")
+    echo "[*] Model $name: images.bin = $size bytes"
+    if [ "$size" -gt "$best_size" ]; then
+        best_size=$size
+        best=$name
+    fi
+done
+
+if [ -z "$best" ]; then
+    echo "[!] COLMAP did not produce any sparse model."
+    echo "    Try more overlap between frames, or SEQ_OVERLAP=30, or MIN_NUM_MATCHES=8."
+    exit 1
+fi
+echo "[✓] Using sparse model: workspace/sparse/$best"
+
+############################################################
+# 4. UNDISTORT -> workspace/dense (вхід для OpenMVS)
+############################################################
+banner "[4/4] image_undistorter"
+colmap_run image_undistorter \
+    --image_path /data/input/images \
+    --input_path "/data/workspace/sparse/$best" \
+    --output_path /data/workspace/dense \
+    --output_type COLMAP
+
+# Короткий звіт про модель
+docker_run "$COLMAP_IMAGE" colmap model_analyzer --path /data/workspace/dense/sparse || true
+
+echo ""
+banner "✅ COLMAP COMPLETE"
+echo "  Sparse models:     workspace/sparse/"
+echo "  Undistorted model: workspace/dense/  (images/ + sparse/)"

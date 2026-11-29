@@ -1,0 +1,284 @@
+<#
+.SYNOPSIS
+  Photogram pipeline for Windows (PowerShell + Docker Desktop with WSL2 + NVIDIA GPU).
+
+.DESCRIPTION
+  video -> frames (ffmpeg in Docker) -> COLMAP (colmap/colmap, CUDA) -> OpenMVS (Docker) -> workspace\output\model.obj
+
+  The project folder (where this script lives) is mounted into containers as /data,
+  the same way as:  docker run --rm --gpus all -v "C:\colmap_project:/data" colmap/colmap:latest colmap ...
+
+  If the project lives inside WSL (\\wsl$\<distro>\... or \\wsl.localhost\<distro>\...),
+  the script forwards the command to the bash scripts inside WSL (faster disk I/O).
+
+.EXAMPLE
+  .\photogram.ps1 setup
+  .\photogram.ps1 all input\video\boat.mp4
+  .\photogram.ps1 frames input\video\boat.mp4 -Factor 4
+  .\photogram.ps1 colmap
+  .\photogram.ps1 colmap -Cpu
+  .\photogram.ps1 openmvs
+  .\photogram.ps1 txt
+  .\photogram.ps1 gpu
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0, Mandatory = $true)]
+    [ValidateSet('setup', 'gpu', 'frames', 'colmap', 'txt', 'openmvs', 'all')]
+    [string]$Command,
+
+    [Parameter(Position = 1)]
+    [string]$Video,
+
+    # Optional: folder with data (input\, workspace\) if it is not next to this script.
+    # Empty by default = the folder where photogram.ps1 lives.
+    [string]$ProjectDir = $env:PROJECT_DIR,
+
+    [switch]$Cpu,                       # run COLMAP without GPU
+    [int]$Factor = 0,                   # take every N-th frame (0 = auto)
+    [string]$CameraModel = 'OPENCV',
+    [int]$MaxImageSize = 4096,
+    [int]$SeqOverlap = 15,
+    [int]$MinNumMatches = 15,
+    [int]$DenseResLevel = 1,
+    [int]$RefineResLevel = 2,
+    [int]$MaxFaceArea = 64,
+    [switch]$SkipRefine,
+
+    [string]$ColmapImage = $(if ($env:COLMAP_IMAGE) { $env:COLMAP_IMAGE } else { 'colmap/colmap:latest' }),
+    [string]$OpenMvsImage = $(if ($env:OPENMVS_IMAGE) { $env:OPENMVS_IMAGE } else { 'openmvs:stable' }),
+    [string]$FfmpegImage = $(if ($env:FFMPEG_IMAGE) { $env:FFMPEG_IMAGE } else { 'jrottenberg/ffmpeg:9.1-ubuntu2404' })
+)
+
+$ErrorActionPreference = 'Stop'
+$RepoRoot = $PSScriptRoot
+if ($ProjectDir) {
+    New-Item -ItemType Directory -Force -Path $ProjectDir | Out-Null
+    $Root = (Resolve-Path $ProjectDir).Path.TrimEnd('\')
+} else {
+    $Root = $RepoRoot
+}
+$UseGpu = -not $Cpu
+$GpuArgs = @()
+if ($UseGpu) { $GpuArgs = @('--gpus', 'all') }
+
+function Banner([string]$Text) {
+    Write-Host '==============================================='
+    Write-Host "  $Text"
+    Write-Host '==============================================='
+}
+
+# ---------------------------------------------------------------------------
+# Project inside WSL -> forward to bash scripts
+# ---------------------------------------------------------------------------
+if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
+    $distro = $Matches[2]
+    $linuxRoot = '/' + ($Matches[3] -replace '\\', '/')
+    $map = @{ setup = '0_build_docker_images.sh'; frames = '1_extract_frames.sh'; colmap = '2_run_colmap.sh';
+              txt = '3_convert_bin_to_txt.sh'; openmvs = '4_run_openmvs.sh'; all = 'run_all.sh' }
+    if ($Command -eq 'gpu') {
+        & docker run --rm --gpus all $ColmapImage nvidia-smi
+        exit $LASTEXITCODE
+    }
+    $envs = @("USE_GPU=$([int]$UseGpu)", "CAMERA_MODEL=$CameraModel", "MAX_IMAGE_SIZE=$MaxImageSize",
+              "SEQ_OVERLAP=$SeqOverlap", "MIN_NUM_MATCHES=$MinNumMatches", "DENSE_RES_LEVEL=$DenseResLevel",
+              "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
+              "COLMAP_IMAGE=$ColmapImage", "OPENMVS_IMAGE=$OpenMvsImage", "FFMPEG_IMAGE=$FfmpegImage")
+    if ($Factor -gt 0) { $envs += "FACTOR=$Factor" }
+    if ($ProjectDir) {
+        if ($Root -match '^\\\\wsl(\$|\.localhost)\\[^\\]+\\(.*)$') { $envs += ('PROJECT_DIR=/' + ($Matches[2] -replace '\\', '/')) }
+        else { throw 'With the repo inside WSL, -ProjectDir must also be a \\wsl$\... path.' }
+    }
+    $bashArgs = @('env') + $envs + @('bash', "scripts/$($map[$Command])")
+    if ($Video) { $bashArgs += ($Video -replace '\\', '/') }
+    Write-Host "[*] Project is inside WSL ($distro), running bash scripts there..."
+    & wsl.exe -d $distro --cd $linuxRoot -- @bashArgs
+    exit $LASTEXITCODE
+}
+
+# ---------------------------------------------------------------------------
+# Native mode: Windows path (e.g. C:\colmap_project) mounted to /data
+# ---------------------------------------------------------------------------
+function Invoke-Docker {
+    param([string[]]$DockerArgs)
+    & docker @DockerArgs
+    if ($LASTEXITCODE -ne 0) { throw "docker $($DockerArgs -join ' ') failed with exit code $LASTEXITCODE" }
+}
+
+function Invoke-InProject {
+    param([string[]]$ExtraArgs, [string]$Image, [string[]]$CmdArgs)
+    Invoke-Docker (@('run', '--rm') + $ExtraArgs + @('-v', "${Root}:/data", '-w', '/data', $Image) + $CmdArgs)
+}
+
+function Invoke-Colmap {
+    param([string[]]$CmdArgs, [switch]$NoGpu)
+    $extra = @()
+    if (-not $NoGpu) { $extra = $GpuArgs }
+    Invoke-InProject -ExtraArgs $extra -Image $ColmapImage -CmdArgs (@('colmap') + $CmdArgs)
+}
+
+function Test-SlowMount {
+    if ($Root -match '^[A-Za-z]:\\') {
+        Write-Host "[i] Project is on a Windows drive ($Root). It works, but Docker reads it through"
+        Write-Host '    the WSL2 file-sharing layer, which is slower for large image sets.'
+        Write-Host '    Faster: keep the repo inside WSL (e.g. \\wsl$\Ubuntu\home\<user>\photogram).'
+        Write-Host ''
+    }
+}
+
+function Step-Gpu {
+    Banner "GPU check ($ColmapImage)"
+    Invoke-Docker @('run', '--rm', '--gpus', 'all', $ColmapImage, 'nvidia-smi')
+}
+
+function Step-Setup {
+    Banner 'Docker images'
+    Invoke-Docker @('pull', $ColmapImage)
+    Invoke-Docker @('pull', $FfmpegImage)
+    Invoke-Docker @('build', '-f', (Join-Path $RepoRoot 'docker\Dockerfile.openmvs'), '-t', $OpenMvsImage, $RepoRoot)
+    if ($UseGpu) { Step-Gpu }
+}
+
+function Step-Frames {
+    if (-not $Video) { throw 'Usage: .\photogram.ps1 frames input\video\<file>.mp4' }
+    $videoFull = (Resolve-Path $Video).Path
+    if (-not $videoFull.StartsWith($Root, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Video must be inside the project folder ($Root), e.g. input\video\"
+    }
+    $videoRel = '/data/' + ($videoFull.Substring($Root.Length).TrimStart('\', '/') -replace '\\', '/')
+
+    $outDir = Join-Path $Root 'input\images'
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    Get-ChildItem -Path $outDir -Filter '*.jpg' -ErrorAction SilentlyContinue | Remove-Item -Force
+
+    Banner "Extract frames: $Video"
+    $count = & docker run --rm -v "${Root}:/data" --entrypoint ffprobe $FfmpegImage `
+        -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 $videoRel
+    $frames = 0
+    [void][int]::TryParse((($count | Out-String) -replace '[^0-9]', ''), [ref]$frames)
+    Write-Host "[*] Total frames: $frames"
+
+    $f = $Factor
+    if ($f -le 0) {
+        if ($frames -gt 0 -and $frames -le 300) { $f = 1 }
+        elseif ($frames -le 600) { $f = 3 }
+        elseif ($frames -le 1200) { $f = 5 }
+        elseif ($frames -le 2000) { $f = 8 }
+        else { $f = 10 }
+    }
+    Write-Host "[*] Taking every $f-th frame"
+    Invoke-Docker @('run', '--rm', '-v', "${Root}:/data", '--entrypoint', 'ffmpeg', $FfmpegImage,
+        '-hide_banner', '-loglevel', 'error', '-i', $videoRel,
+        '-vf', "select=not(mod(n\,$f))", '-fps_mode', 'vfr', '-q:v', '2', '/data/input/images/frame_%05d.jpg')
+    $n = (Get-ChildItem -Path $outDir -Filter '*.jpg').Count
+    Write-Host "[OK] Extracted frames: $n"
+}
+
+function Step-Colmap {
+    $ws = Join-Path $Root 'workspace'
+    $img = Join-Path $Root 'input\images'
+    if (-not (Get-ChildItem -Path $img -Filter '*.jpg' -ErrorAction SilentlyContinue)) {
+        throw 'No frames in input\images. Run: .\photogram.ps1 frames input\video\<file>.mp4'
+    }
+    Banner "COLMAP ($ColmapImage), GPU: $UseGpu, camera: $CameraModel"
+    Test-SlowMount
+    if ($UseGpu) { Step-Gpu }
+
+    # COLMAP 3.12+/4.x renamed SiftExtraction/SiftMatching.{use_gpu,...} to FeatureExtraction/FeatureMatching
+    $help = (& docker run --rm $ColmapImage colmap feature_extractor -h 2>&1 | Out-String)
+    if ($help -match 'FeatureExtraction\.use_gpu') { $fe = 'FeatureExtraction'; $fm = 'FeatureMatching' }
+    else { $fe = 'SiftExtraction'; $fm = 'SiftMatching' }
+    $mapperHelp = (& docker run --rm $ColmapImage colmap mapper -h 2>&1 | Out-String)
+    $baGpu = @()
+    if ($UseGpu -and $mapperHelp -match 'Mapper\.ba_use_gpu') { $baGpu = @('--Mapper.ba_use_gpu', '1') }
+    $g = [string][int]$UseGpu
+
+    foreach ($p in @('database.db', 'database.db-shm', 'database.db-wal', 'sparse', 'dense')) {
+        $full = Join-Path $ws $p
+        if (Test-Path $full) { Remove-Item -Recurse -Force $full }
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $ws 'sparse') | Out-Null
+
+    Banner '[1/4] feature_extractor'
+    Invoke-Colmap @('feature_extractor', '--database_path', '/data/workspace/database.db',
+        '--image_path', '/data/input/images',
+        '--ImageReader.camera_model', $CameraModel, '--ImageReader.single_camera', '1',
+        "--$fe.use_gpu", $g, "--$fe.max_image_size", "$MaxImageSize")
+
+    Banner '[2/4] sequential_matcher'
+    Invoke-Colmap @('sequential_matcher', '--database_path', '/data/workspace/database.db',
+        '--SequentialMatching.overlap', "$SeqOverlap", "--$fm.use_gpu", $g)
+
+    Banner '[3/4] mapper'
+    Invoke-Colmap (@('mapper', '--database_path', '/data/workspace/database.db',
+        '--image_path', '/data/input/images', '--output_path', '/data/workspace/sparse',
+        '--Mapper.min_num_matches', "$MinNumMatches") + $baGpu)
+
+    $best = Get-ChildItem -Path (Join-Path $ws 'sparse') -Directory |
+        Where-Object { Test-Path (Join-Path $_.FullName 'images.bin') } |
+        Sort-Object { (Get-Item (Join-Path $_.FullName 'images.bin')).Length } -Descending |
+        Select-Object -First 1
+    if (-not $best) { throw 'COLMAP did not produce any sparse model. Try -SeqOverlap 30 or -MinNumMatches 8.' }
+    Write-Host "[OK] Using sparse model: workspace\sparse\$($best.Name)"
+
+    Banner '[4/4] image_undistorter'
+    Invoke-Colmap @('image_undistorter', '--image_path', '/data/input/images',
+        '--input_path', "/data/workspace/sparse/$($best.Name)",
+        '--output_path', '/data/workspace/dense', '--output_type', 'COLMAP')
+    Invoke-Colmap -NoGpu @('model_analyzer', '--path', '/data/workspace/dense/sparse')
+    Banner 'COLMAP done: workspace\dense (images + sparse)'
+}
+
+function Step-Txt {
+    New-Item -ItemType Directory -Force -Path (Join-Path $Root 'workspace\dense\sparse_txt') | Out-Null
+    Invoke-Colmap -NoGpu @('model_converter', '--input_path', '/data/workspace/dense/sparse',
+        '--output_path', '/data/workspace/dense/sparse_txt', '--output_type', 'TXT')
+    Write-Host '[OK] workspace\dense\sparse_txt'
+}
+
+function Step-OpenMvs {
+    $ws = Join-Path $Root 'workspace'
+    if (-not (Test-Path (Join-Path $ws 'dense\sparse'))) { throw 'workspace\dense\sparse not found. Run: .\photogram.ps1 colmap' }
+    foreach ($p in @('mvs', 'output')) {
+        $full = Join-Path $ws $p
+        if (Test-Path $full) { Remove-Item -Recurse -Force $full }
+        New-Item -ItemType Directory -Force -Path $full | Out-Null
+    }
+    Banner "OpenMVS ($OpenMvsImage)"
+    Test-SlowMount
+    $bin = '/openmvs_build/bin'
+    $mvs = '/data/workspace/mvs'
+
+    Banner '[1/5] InterfaceCOLMAP'
+    Invoke-InProject @() $OpenMvsImage @("$bin/InterfaceCOLMAP", '--input-file', '/data/workspace/dense',
+        '--image-folder', '/data/workspace/dense/images', '--working-folder', $mvs, '--output-file', "$mvs/scene.mvs")
+    Banner '[2/5] DensifyPointCloud'
+    Invoke-InProject @() $OpenMvsImage @("$bin/DensifyPointCloud", '--input-file', "$mvs/scene.mvs",
+        '--output-file', "$mvs/scene_dense.mvs", '--working-folder', $mvs,
+        '--resolution-level', "$DenseResLevel", '--min-resolution', '800', '--max-resolution', '4000')
+    Banner '[3/5] ReconstructMesh'
+    Invoke-InProject @() $OpenMvsImage @("$bin/ReconstructMesh", '--input-file', "$mvs/scene_dense.mvs",
+        '--output-file', "$mvs/mesh.mvs", '--working-folder', $mvs, '--smooth', '1')
+    $meshForTexture = "$mvs/mesh.mvs"
+    if (-not $SkipRefine) {
+        Banner '[4/5] RefineMesh'
+        Invoke-InProject @() $OpenMvsImage @("$bin/RefineMesh", '--input-file', "$mvs/mesh.mvs",
+            '--output-file', "$mvs/mesh_refine.mvs", '--working-folder', $mvs,
+            '--resolution-level', "$RefineResLevel", '--max-face-area', "$MaxFaceArea")
+        $meshForTexture = "$mvs/mesh_refine.mvs"
+    }
+    Banner '[5/5] TextureMesh'
+    Invoke-InProject @() $OpenMvsImage @("$bin/TextureMesh", '--input-file', $meshForTexture,
+        '--output-file', '/data/workspace/output/model.obj', '--working-folder', $mvs, '--export-type', 'obj')
+    Banner 'OpenMVS done: workspace\output\model.obj'
+}
+
+switch ($Command) {
+    'setup'   { Step-Setup }
+    'gpu'     { Step-Gpu }
+    'frames'  { Step-Frames }
+    'colmap'  { Step-Colmap }
+    'txt'     { Step-Txt }
+    'openmvs' { Step-OpenMvs }
+    'all'     { Step-Frames; Step-Colmap; Step-OpenMvs; Banner 'DONE: workspace\output\model.obj' }
+}

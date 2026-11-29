@@ -1,50 +1,51 @@
-version: "3.8"
+# Docker Compose для Windows 11 (Docker Desktop + WSL2) і Linux.
+#
+# Основний пайплайн запускається скриптами (photogram.ps1 або scripts/*.sh).
+# Compose зручний для ручних команд і для вʼювера:
+#
+#   docker compose run --rm colmap colmap -h
+#   docker compose run --rm colmap colmap model_analyzer --path /data/workspace/dense/sparse
+#   docker compose build openmvs
+#   docker compose up viewer          # http://localhost:8080 (після npm run build у viewer/)
+#
+# Дані (input/, workspace/) монтуються в /data. За замовчуванням це тека проєкту;
+# інший шлях можна задати змінною PROJECT_DIR (наприклад, у файлі .env поруч).
+
+x-data-volume: &data
+  - ${PROJECT_DIR:-.}:/data
 
 services:
   colmap:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.colmap
-    image: colmap:cli
-    working_dir: /app
-    volumes:
-      - .:/app
-    tty: true
+    image: ${COLMAP_IMAGE:-colmap/colmap:latest}
+    working_dir: /data
+    volumes: *data
+    profiles: ["tools"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
 
   openmvs:
     build:
       context: .
       dockerfile: docker/Dockerfile.openmvs
-    image: openmvs:stable
-    working_dir: /app
-    volumes:
-      - .:/app
-    tty: true
+    image: ${OPENMVS_IMAGE:-openmvs:stable}
+    working_dir: /data
+    volumes: *data
+    profiles: ["tools"]
 
-  open3d:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.open3d
-    image: open3d:cli
-    working_dir: /app
-    volumes:
-      - .:/app
-    tty: true
-
-  blender:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.blender
-    image: blender:cli
-    working_dir: /app
-    volumes:
-      - .:/app
-    tty: true
+  ffmpeg:
+    image: ${FFMPEG_IMAGE:-jrottenberg/ffmpeg:9.1-ubuntu2404}
+    working_dir: /data
+    volumes: *data
+    profiles: ["tools"]
 
   viewer:
     image: nginx:alpine
-    working_dir: /usr/share/nginx/html
     volumes:
-      - ../viewer:/usr/share/nginx/html:ro
+      - ./viewer/public:/usr/share/nginx/html:ro
     ports:
       - "8080:80"
