@@ -48,6 +48,7 @@ param(
     [ValidateSet('scene', 'mesh')]
     [string]$OpenMvsFrom = 'scene',     # mesh = start at ReconstructMesh, reuse scene_dense.mvs
     [double]$MeshMinPointDist = 2.5,    # ReconstructMesh --min-point-distance (px); higher = fewer points, less RAM
+    [switch]$MeshFreeSpace,             # ReconstructMesh --free-space-support: weakly supported surfaces (glossy roof) don't cave in
     [switch]$NoMeshCleanup,             # keep floating fragments (baseline for A/B)
     [double]$CleanMinRatio = 1.0,       # keep components with >= ratio * faces of the largest (1.0 = largest only)
 
@@ -95,6 +96,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
               "SEQ_OVERLAP=$SeqOverlap", "QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))","MIN_NUM_MATCHES=$MinNumMatches", "DENSE_RES_LEVEL=$DenseResLevel",
               "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
               "OPENMVS_FROM=$OpenMvsFrom", "MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
+              "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
               "MESH_CLEANUP=$([int](-not $NoMeshCleanup))", "CLEAN_MIN_RATIO=$CleanRatioStr",
               "COLMAP_IMAGE=$ColmapImage", "OPENMVS_IMAGE=$OpenMvsImage", "FFMPEG_IMAGE=$FfmpegImage")
     if ($Factor -gt 0) { $envs += "FACTOR=$Factor" }
@@ -291,7 +293,7 @@ function Step-OpenMvs {
     Banner '[3/6] ReconstructMesh'
     Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/ReconstructMesh", '--input-file', "$mvs/scene_dense.mvs",
         '--output-file', "$mvs/mesh.mvs", '--working-folder', $mvs, '--smooth', '1',
-        '--min-point-distance', $MeshMinPointDistStr)
+        '--min-point-distance', $MeshMinPointDistStr, '--free-space-support', "$([int][bool]$MeshFreeSpace)")
     # Cleanup before RefineMesh: it decimates the mesh (~10x), which changes fragment connectivity.
     $meshPly = "$mvs/mesh.ply"
     if (-not $NoMeshCleanup) {

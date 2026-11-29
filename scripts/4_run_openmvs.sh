@@ -19,6 +19,8 @@ set -euo pipefail
 #                          (без повторного Densify, напр. після падіння через RAM)
 #    MESH_MIN_POINT_DIST=2.5  ReconstructMesh --min-point-distance (px); більше = менше точок
 #                          і RAM на тетраедризацію (напр. 4-6 для 10+ млн точок)
+#    MESH_FREE_SPACE=0     1 = ReconstructMesh --free-space-support: не дає слабко
+#                          представленим поверхням (глянцевий дах) «провалюватися»; більше RAM
 #    MESH_CLEANUP=1        0 = не прибирати «літаючі» фрагменти (базова лінія)
 #    CLEAN_MIN_RATIO=1.0   лишати компоненти з >= ratio * граней найбільшої
 #                          (1.0 = лише найбільша; 0.2 = ще й великі відірвані частини)
@@ -33,6 +35,7 @@ SKIP_REFINE="${SKIP_REFINE:-0}"
 MESH_CLEANUP="${MESH_CLEANUP:-1}"
 OPENMVS_FROM="${OPENMVS_FROM:-scene}"
 MESH_MIN_POINT_DIST="${MESH_MIN_POINT_DIST:-2.5}"
+MESH_FREE_SPACE="${MESH_FREE_SPACE:-0}"
 CLEAN_MIN_RATIO="${CLEAN_MIN_RATIO:-1.0}"
 
 BIN="/openmvs_build/bin"
@@ -90,7 +93,8 @@ docker_run "${DOCKER_GPU_ARGS[@]}" -v "$DOCKER_REPO_ROOT/scripts:/scripts:ro" "$
         --output-file $MVS/mesh.mvs \
         --working-folder $MVS \
         --smooth 1 \
-        --min-point-distance $MESH_MIN_POINT_DIST
+        --min-point-distance $MESH_MIN_POINT_DIST \
+        --free-space-support $MESH_FREE_SPACE
 
     # До RefineMesh: він спрощує mesh (~10x), і після цього зв'язність фрагментів інша.
     if [ '$MESH_CLEANUP' = '1' ]; then

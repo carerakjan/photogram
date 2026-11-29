@@ -147,6 +147,7 @@ bash scripts/4_run_openmvs.sh
 | `SKIP_REFINE` | `-SkipRefine` | `0` | пропустити RefineMesh |
 | `OPENMVS_FROM` | `-OpenMvsFrom` | `scene` | `mesh` = почати з ReconstructMesh на готовому `scene_dense.mvs` (без повторного Densify) |
 | `MESH_MIN_POINT_DIST` | `-MeshMinPointDist` | `2.5` | ReconstructMesh `--min-point-distance` (px); більше = менше точок і RAM |
+| `MESH_FREE_SPACE` | `-MeshFreeSpace` | `0` | ReconstructMesh `--free-space-support`: слабко представлені поверхні (глянцевий дах) не «провалюються»; більше RAM |
 | `MESH_CLEANUP` | `-NoMeshCleanup` | `1` | лишати лише найбільшу компоненту mesh (прибирає «літаючі» фрагменти фону); `0` = базова лінія для A/B |
 | `CLEAN_MIN_RATIO` | `-CleanMinRatio` | `1.0` | лишати ще й компоненти з ≥ ratio × граней найбільшої (напр. `0.2`) |
 | `COLMAP_IMAGE` | `-ColmapImage` | `colmap/colmap:latest` | можна закріпити версію, напр. `colmap/colmap:20261109.9263` |
