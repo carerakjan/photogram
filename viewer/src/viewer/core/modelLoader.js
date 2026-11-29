@@ -169,6 +169,10 @@ async function loadGLB(file) {
     });
 }
 
+// TODO: load the texture. OpenMVS TextureMesh writes model.obj + model.mtl +
+// model_material_0_map_Kd.jpg, but only the .obj is parsed here, so the model is grey.
+// Let the user pick all three files (multiple <input>), parse the .mtl with MTLLoader,
+// resolve map_Kd to the picked .jpg via URL.createObjectURL, then objLoader.setMaterials().
 async function loadOBJ(file) {
     const text = await file.text();
     const loader = new OBJLoader();
