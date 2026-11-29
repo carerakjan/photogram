@@ -185,10 +185,16 @@ function Step-Colmap {
     if ($UseGpu) { Step-Gpu }
 
     # COLMAP 3.12+/4.x renamed SiftExtraction/SiftMatching.{use_gpu,...} to FeatureExtraction/FeatureMatching
-    $help = (& docker run --rm $ColmapImage colmap feature_extractor -h 2>&1 | Out-String)
+    # COLMAP logs to stderr; in Windows PowerShell 5.1 '2>&1' turns each stderr line into an
+    # ErrorRecord, which is fatal under $ErrorActionPreference = 'Stop'. Relax it for these probes.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $help = (& docker run --rm $ColmapImage colmap feature_extractor -h 2>&1 | Out-String)
+        $mapperHelp = (& docker run --rm $ColmapImage colmap mapper -h 2>&1 | Out-String)
+    } finally { $ErrorActionPreference = $prevEap }
     if ($help -match 'FeatureExtraction\.use_gpu') { $fe = 'FeatureExtraction'; $fm = 'FeatureMatching' }
     else { $fe = 'SiftExtraction'; $fm = 'SiftMatching' }
-    $mapperHelp = (& docker run --rm $ColmapImage colmap mapper -h 2>&1 | Out-String)
     $baGpu = @()
     if ($UseGpu -and $mapperHelp -match 'Mapper\.ba_use_gpu') { $baGpu = @('--Mapper.ba_use_gpu', '1') }
     $g = [string][int]$UseGpu
