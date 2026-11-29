@@ -16,6 +16,9 @@ set -euo pipefail
 #    SINGLE_CAMERA=1        усі кадри з однієї камери (відео)
 #    MAX_IMAGE_SIZE=4096    максимальна сторона кадру для SIFT
 #    SEQ_OVERLAP=15         скільки сусідніх кадрів матчити
+#    QUADRATIC_OVERLAP=1    ще й кадри з розривом 16, 32, 64...; 0 = лише сусіди.
+#                           Симетричні об'єкти (перед/зад авто з однаковим номером)
+#                           дають хибні пари, і частина траєкторії «перевертається»
 #    MIN_NUM_MATCHES=15     мінімум матчів для пари в mapper
 ############################################################
 
@@ -25,6 +28,7 @@ CAMERA_MODEL="${CAMERA_MODEL:-OPENCV}"
 SINGLE_CAMERA="${SINGLE_CAMERA:-1}"
 MAX_IMAGE_SIZE="${MAX_IMAGE_SIZE:-4096}"
 SEQ_OVERLAP="${SEQ_OVERLAP:-15}"
+QUADRATIC_OVERLAP="${QUADRATIC_OVERLAP:-1}"
 MIN_NUM_MATCHES="${MIN_NUM_MATCHES:-15}"
 NUM_THREADS="${NUM_THREADS:--1}"
 
@@ -103,6 +107,7 @@ banner "[2/4] sequential_matcher"
 colmap_run sequential_matcher \
     --database_path /data/workspace/database.db \
     --SequentialMatching.overlap "$SEQ_OVERLAP" \
+    --SequentialMatching.quadratic_overlap "$QUADRATIC_OVERLAP" \
     --$FM.use_gpu "$USE_GPU" \
     --$FM.gpu_index "$GPU_INDEX" \
     --$FM.num_threads "$NUM_THREADS"

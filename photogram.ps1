@@ -39,14 +39,20 @@ param(
     [string]$CameraModel = 'OPENCV',
     [int]$MaxImageSize = 4096,
     [int]$SeqOverlap = 15,
+    [switch]$NoQuadraticOverlap,        # match only neighbours (symmetric objects give false long-range pairs)
     [int]$MinNumMatches = 15,
     [int]$DenseResLevel = 1,
     [int]$RefineResLevel = 2,
     [int]$MaxFaceArea = 64,
     [switch]$SkipRefine,
+    [ValidateSet('scene', 'mesh')]
+    [string]$OpenMvsFrom = 'scene',     # mesh = start at ReconstructMesh, reuse scene_dense.mvs
+    [double]$MeshMinPointDist = 2.5,    # ReconstructMesh --min-point-distance (px); higher = fewer points, less RAM
+    [switch]$NoMeshCleanup,             # keep floating fragments (baseline for A/B)
+    [double]$CleanMinRatio = 1.0,       # keep components with >= ratio * faces of the largest (1.0 = largest only)
 
     [string]$ColmapImage = $(if ($env:COLMAP_IMAGE) { $env:COLMAP_IMAGE } else { 'colmap/colmap:latest' }),
-    [string]$OpenMvsImage = $(if ($env:OPENMVS_IMAGE) { $env:OPENMVS_IMAGE } else { 'openmvs:stable' }),
+    [string]$OpenMvsImage = $(if ($env:OPENMVS_IMAGE) { $env:OPENMVS_IMAGE } else { '' }),  # default: openmvs:cuda, or openmvs:stable with -Cpu
     [string]$FfmpegImage = $(if ($env:FFMPEG_IMAGE) { $env:FFMPEG_IMAGE } else { 'jrottenberg/ffmpeg:9.1-ubuntu2404' })
 )
 
@@ -59,8 +65,13 @@ if ($ProjectDir) {
     $Root = $RepoRoot
 }
 $UseGpu = -not $Cpu
+# Invariant culture: with a Ukrainian locale 0.2 would otherwise become "0,2".
+$CleanRatioStr = $CleanMinRatio.ToString([Globalization.CultureInfo]::InvariantCulture)
+$MeshMinPointDistStr = $MeshMinPointDist.ToString([Globalization.CultureInfo]::InvariantCulture)
 $GpuArgs = @()
 if ($UseGpu) { $GpuArgs = @('--gpus', 'all') }
+# OpenMVS built with CUDA (DensifyPointCloud on GPU) unless -Cpu.
+if (-not $OpenMvsImage) { $OpenMvsImage = $(if ($UseGpu) { 'openmvs:cuda' } else { 'openmvs:stable' }) }
 
 function Banner([string]$Text) {
     Write-Host '==============================================='
@@ -81,8 +92,10 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
         exit $LASTEXITCODE
     }
     $envs = @("USE_GPU=$([int]$UseGpu)", "CAMERA_MODEL=$CameraModel", "MAX_IMAGE_SIZE=$MaxImageSize",
-              "SEQ_OVERLAP=$SeqOverlap", "MIN_NUM_MATCHES=$MinNumMatches", "DENSE_RES_LEVEL=$DenseResLevel",
+              "SEQ_OVERLAP=$SeqOverlap", "QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))","MIN_NUM_MATCHES=$MinNumMatches", "DENSE_RES_LEVEL=$DenseResLevel",
               "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
+              "OPENMVS_FROM=$OpenMvsFrom", "MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
+              "MESH_CLEANUP=$([int](-not $NoMeshCleanup))", "CLEAN_MIN_RATIO=$CleanRatioStr",
               "COLMAP_IMAGE=$ColmapImage", "OPENMVS_IMAGE=$OpenMvsImage", "FFMPEG_IMAGE=$FfmpegImage")
     if ($Factor -gt 0) { $envs += "FACTOR=$Factor" }
     if ($ProjectDir) {
@@ -135,7 +148,9 @@ function Step-Setup {
     Banner 'Docker images'
     Invoke-Docker @('pull', $ColmapImage)
     Invoke-Docker @('pull', $FfmpegImage)
-    Invoke-Docker @('build', '-f', (Join-Path $RepoRoot 'docker\Dockerfile.openmvs'), '-t', $OpenMvsImage, $RepoRoot)
+    $buildArgs = @()
+    if (-not $UseGpu) { $buildArgs = @('--build-arg', 'BASE_IMAGE=ubuntu:22.04', '--build-arg', 'USE_CUDA=OFF') }
+    Invoke-Docker (@('build', '-f', (Join-Path $RepoRoot 'docker\Dockerfile.openmvs')) + $buildArgs + @('-t', $OpenMvsImage, $RepoRoot))
     if ($UseGpu) { Step-Gpu }
 }
 
@@ -213,7 +228,8 @@ function Step-Colmap {
 
     Banner '[2/4] sequential_matcher'
     Invoke-Colmap @('sequential_matcher', '--database_path', '/data/workspace/database.db',
-        '--SequentialMatching.overlap', "$SeqOverlap", "--$fm.use_gpu", $g)
+        '--SequentialMatching.overlap', "$SeqOverlap",
+        '--SequentialMatching.quadratic_overlap', "$([int](-not $NoQuadraticOverlap))", "--$fm.use_gpu", $g)
 
     Banner '[3/4] mapper'
     Invoke-Colmap (@('mapper', '--database_path', '/data/workspace/database.db',
@@ -245,7 +261,13 @@ function Step-Txt {
 function Step-OpenMvs {
     $ws = Join-Path $Root 'workspace'
     if (-not (Test-Path (Join-Path $ws 'dense\sparse'))) { throw 'workspace\dense\sparse not found. Run: .\photogram.ps1 colmap' }
-    foreach ($p in @('mvs', 'output')) {
+    $fromMesh = ($OpenMvsFrom -eq 'mesh')
+    if ($fromMesh -and -not (Test-Path (Join-Path $ws 'mvs\scene_dense.mvs'))) {
+        throw 'workspace\mvs\scene_dense.mvs not found. Run without -OpenMvsFrom mesh.'
+    }
+    # With -OpenMvsFrom mesh keep workspace\mvs (reuse scene_dense.mvs), clear only output.
+    $dirs = if ($fromMesh) { @('output') } else { @('mvs', 'output') }
+    foreach ($p in $dirs) {
         $full = Join-Path $ws $p
         if (Test-Path $full) { Remove-Item -Recurse -Force $full }
         New-Item -ItemType Directory -Force -Path $full | Out-Null
@@ -255,26 +277,39 @@ function Step-OpenMvs {
     $bin = '/openmvs_build/bin'
     $mvs = '/data/workspace/mvs'
 
-    Banner '[1/5] InterfaceCOLMAP'
-    Invoke-InProject @() $OpenMvsImage @("$bin/InterfaceCOLMAP", '--input-file', '/data/workspace/dense',
-        '--image-folder', '/data/workspace/dense/images', '--working-folder', $mvs, '--output-file', "$mvs/scene.mvs")
-    Banner '[2/5] DensifyPointCloud'
-    Invoke-InProject @() $OpenMvsImage @("$bin/DensifyPointCloud", '--input-file', "$mvs/scene.mvs",
-        '--output-file', "$mvs/scene_dense.mvs", '--working-folder', $mvs,
-        '--resolution-level', "$DenseResLevel", '--min-resolution', '800', '--max-resolution', '4000')
-    Banner '[3/5] ReconstructMesh'
-    Invoke-InProject @() $OpenMvsImage @("$bin/ReconstructMesh", '--input-file', "$mvs/scene_dense.mvs",
-        '--output-file', "$mvs/mesh.mvs", '--working-folder', $mvs, '--smooth', '1')
-    $meshForTexture = "$mvs/mesh.mvs"
+    if (-not $fromMesh) {
+        Banner '[1/6] InterfaceCOLMAP'
+        Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/InterfaceCOLMAP", '--input-file', '/data/workspace/dense',
+            '--image-folder', '/data/workspace/dense/images', '--working-folder', $mvs, '--output-file', "$mvs/scene.mvs")
+        Banner '[2/6] DensifyPointCloud'
+        Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/DensifyPointCloud", '--input-file', "$mvs/scene.mvs",
+            '--output-file', "$mvs/scene_dense.mvs", '--working-folder', $mvs,
+            '--resolution-level', "$DenseResLevel", '--min-resolution', '800', '--max-resolution', '4000')
+    } else {
+        Banner '[1-2/6] skipped: reusing scene_dense.mvs'
+    }
+    Banner '[3/6] ReconstructMesh'
+    Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/ReconstructMesh", '--input-file', "$mvs/scene_dense.mvs",
+        '--output-file', "$mvs/mesh.mvs", '--working-folder', $mvs, '--smooth', '1',
+        '--min-point-distance', $MeshMinPointDistStr)
+    # Cleanup before RefineMesh: it decimates the mesh (~10x), which changes fragment connectivity.
+    $meshPly = "$mvs/mesh.ply"
+    if (-not $NoMeshCleanup) {
+        Banner '[4/6] Mesh cleanup (largest component)'
+        Invoke-InProject @('-v', "${RepoRoot}\scripts:/scripts:ro") $OpenMvsImage @('python3',
+            '/scripts/lib/mesh_keep_largest.py', "$mvs/mesh.ply", "$mvs/mesh_clean.ply", $CleanRatioStr)
+        $meshPly = "$mvs/mesh_clean.ply"
+    }
+    $texIn = "$mvs/mesh.mvs"; $texMesh = $meshPly
     if (-not $SkipRefine) {
-        Banner '[4/5] RefineMesh'
-        Invoke-InProject @() $OpenMvsImage @("$bin/RefineMesh", '--input-file', "$mvs/mesh.mvs",
+        Banner '[5/6] RefineMesh'
+        Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/RefineMesh", '--input-file', "$mvs/mesh.mvs", '--mesh-file', $meshPly,
             '--output-file', "$mvs/mesh_refine.mvs", '--working-folder', $mvs,
             '--resolution-level', "$RefineResLevel", '--max-face-area', "$MaxFaceArea")
-        $meshForTexture = "$mvs/mesh_refine.mvs"
+        $texIn = "$mvs/mesh_refine.mvs"; $texMesh = "$mvs/mesh_refine.ply"
     }
-    Banner '[5/5] TextureMesh'
-    Invoke-InProject @() $OpenMvsImage @("$bin/TextureMesh", '--input-file', $meshForTexture,
+    Banner '[6/6] TextureMesh'
+    Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/TextureMesh", '--input-file', $texIn, '--mesh-file', $texMesh,
         '--output-file', '/data/workspace/output/model.obj', '--working-folder', $mvs, '--export-type', 'obj')
     Banner 'OpenMVS done: workspace\output\model.obj'
 }

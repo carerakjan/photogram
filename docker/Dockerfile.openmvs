@@ -1,4 +1,12 @@
-FROM ubuntu:22.04
+# CUDA build (default): DensifyPointCloud runs PatchMatch on the GPU.
+# CPU-only build:
+#   docker build -f docker/Dockerfile.openmvs --build-arg BASE_IMAGE=ubuntu:22.04 \
+#     --build-arg USE_CUDA=OFF -t openmvs:stable .
+# CUDA_ARCH: 86 = RTX 30xx (Ampere); 89 = RTX 40xx; 75 = T4/RTX 20xx; several: "75;86;89".
+ARG BASE_IMAGE=nvidia/cuda:12.6.3-devel-ubuntu22.04
+FROM ${BASE_IMAGE}
+ARG USE_CUDA=ON
+ARG CUDA_ARCH=86
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -40,12 +48,17 @@ RUN git clone https://github.com/cdcseacave/openMVS /openmvs \
 
 # -------------------------------------------------------------
 # 4. Build OpenMVS
+#    No GPU during docker build, so the CUDA driver API is linked against the
+#    toolkit stub; at run time (--gpus) the NVIDIA runtime provides libcuda.so.1.
+#    (Ignored when USE_CUDA=OFF.)
 # -------------------------------------------------------------
 RUN mkdir -p /openmvs_build \
     && cd /openmvs_build \
     && cmake ../openmvs \
         -DCMAKE_BUILD_TYPE=Release \
-        -DOpenMVS_USE_CUDA=OFF \
+        -DOpenMVS_USE_CUDA=${USE_CUDA} \
+        -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCH} \
+        -DCUDA_CUDA_LIBRARY=/usr/local/cuda/lib64/stubs/libcuda.so \
         -DOpenMVS_USE_OPENGL=OFF \
         -DOpenMVS_USE_PYTHON=OFF \
         -DOpenMVS_USE_JPEGXL=OFF \

@@ -21,7 +21,6 @@ fi
 
 # ---- Docker-образи ----
 COLMAP_IMAGE="${COLMAP_IMAGE:-colmap/colmap:latest}"
-OPENMVS_IMAGE="${OPENMVS_IMAGE:-openmvs:stable}"
 FFMPEG_IMAGE="${FFMPEG_IMAGE:-jrottenberg/ffmpeg:9.1-ubuntu2404}"
 
 # ---- GPU ----
@@ -30,6 +29,13 @@ FFMPEG_IMAGE="${FFMPEG_IMAGE:-jrottenberg/ffmpeg:9.1-ubuntu2404}"
 USE_GPU="${USE_GPU:-1}"
 GPU_INDEX="${GPU_INDEX:--1}"     # -1 = усі доступні GPU (як у COLMAP)
 DOCKER_GPUS="${DOCKER_GPUS:-all}"
+
+# OpenMVS: openmvs:cuda (DensifyPointCloud на GPU) або openmvs:stable (лише CPU)
+if [ "$USE_GPU" = "1" ]; then
+    OPENMVS_IMAGE="${OPENMVS_IMAGE:-openmvs:cuda}"
+else
+    OPENMVS_IMAGE="${OPENMVS_IMAGE:-openmvs:stable}"
+fi
 
 # ---- Хост ----
 HOST_OS="linux"

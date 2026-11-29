@@ -138,14 +138,19 @@ bash scripts/4_run_openmvs.sh
 | `CAMERA_MODEL` | `-CameraModel` | `OPENCV` | модель камери (з дисторсією; далі андисторсія) |
 | `MAX_IMAGE_SIZE` | `-MaxImageSize` | `4096` | макс. сторона кадру для SIFT |
 | `SEQ_OVERLAP` | `-SeqOverlap` | `15` | скільки сусідніх кадрів матчити |
+| `QUADRATIC_OVERLAP` | `-NoQuadraticOverlap` | `1` | ще й кадри з розривом 16, 32, 64…; вимкнути для симетричних об'єктів (перед/зад авто з однаковим номером дають хибні пари) |
 | `MIN_NUM_MATCHES` | `-MinNumMatches` | `15` | мінімум матчів для пари в mapper |
 | `FACTOR` | `-Factor` | авто | брати кожен N-й кадр |
 | `DENSE_RES_LEVEL` | `-DenseResLevel` | `1` | DensifyPointCloud `--resolution-level` |
 | `REFINE_RES_LEVEL` | `-RefineResLevel` | `2` | RefineMesh `--resolution-level` |
 | `MAX_FACE_AREA` | `-MaxFaceArea` | `64` | RefineMesh `--max-face-area` |
 | `SKIP_REFINE` | `-SkipRefine` | `0` | пропустити RefineMesh |
+| `OPENMVS_FROM` | `-OpenMvsFrom` | `scene` | `mesh` = почати з ReconstructMesh на готовому `scene_dense.mvs` (без повторного Densify) |
+| `MESH_MIN_POINT_DIST` | `-MeshMinPointDist` | `2.5` | ReconstructMesh `--min-point-distance` (px); більше = менше точок і RAM |
+| `MESH_CLEANUP` | `-NoMeshCleanup` | `1` | лишати лише найбільшу компоненту mesh (прибирає «літаючі» фрагменти фону); `0` = базова лінія для A/B |
+| `CLEAN_MIN_RATIO` | `-CleanMinRatio` | `1.0` | лишати ще й компоненти з ≥ ratio × граней найбільшої (напр. `0.2`) |
 | `COLMAP_IMAGE` | `-ColmapImage` | `colmap/colmap:latest` | можна закріпити версію, напр. `colmap/colmap:20261109.9263` |
-| `OPENMVS_IMAGE` | `-OpenMvsImage` | `openmvs:stable` | |
+| `OPENMVS_IMAGE` | `-OpenMvsImage` | `openmvs:cuda` (`openmvs:stable` з `-Cpu`) | CUDA-збірка рахує DensifyPointCloud на GPU; `openmvs:stable` — лише CPU |
 | `FFMPEG_IMAGE` | `-FfmpegImage` | `jrottenberg/ffmpeg:9.1-ubuntu2404` | |
 | `PROJECT_DIR` | `-ProjectDir` | порожньо | тека з даними, якщо вона окремо від коду |
 
@@ -171,8 +176,8 @@ bash scripts/4_run_openmvs.sh
 
 **3. (опційно) BIN → TXT**: `workspace/dense/sparse_txt/`.
 
-**4. OpenMVS**: `InterfaceCOLMAP` → `DensifyPointCloud` → `ReconstructMesh` → `RefineMesh` → `TextureMesh`
-→ `workspace/output/model.obj`.
+**4. OpenMVS**: `InterfaceCOLMAP` → `DensifyPointCloud` → `ReconstructMesh` → очистка mesh (найбільша компонента, `scripts/lib/mesh_keep_largest.py`) → `RefineMesh` → `TextureMesh`
+→ `workspace/output/model.obj`. Для A/B у `workspace/mvs/` лишаються `mesh.ply` (сирий) і `mesh_clean.ply`.
 
 ---
 
