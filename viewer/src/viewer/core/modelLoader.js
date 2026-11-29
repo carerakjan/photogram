@@ -36,11 +36,20 @@ export function setCurrentModel(model) {
 // ======================================================================
 function autoOrientModelPCA(object) {
     const positions = [];
+    // Dense clouds have millions of points; a uniform sample is enough for a 3x3 covariance.
+    const MAX_SAMPLES = 200000;
+    let total = 0;
+    object.traverse(child => {
+        if ((child.isMesh || child.isPoints) && child.geometry?.attributes?.position) {
+            total += child.geometry.attributes.position.count;
+        }
+    });
+    const stride = Math.max(1, Math.ceil(total / MAX_SAMPLES));
 
     object.traverse(child => {
-        if (child.isMesh && child.geometry?.attributes?.position) {
+        if ((child.isMesh || child.isPoints) && child.geometry?.attributes?.position) {
             const arr = child.geometry.attributes.position.array;
-            for (let i = 0; i < arr.length; i += 3) {
+            for (let i = 0; i < arr.length; i += 3 * stride) {
                 positions.push([arr[i], arr[i + 1], arr[i + 2]]);
             }
         }
@@ -178,11 +187,25 @@ async function loadPLY(file) {
     const buffer = await file.arrayBuffer();
     const loader = new PLYLoader();
     const geom = loader.parse(buffer);
+    const hasColors = !!geom.attributes.color;
+
+    // PLY without faces (e.g. OpenMVS scene_dense.ply) is a point cloud. Rendering it as a
+    // Mesh joins every 3 consecutive points into a triangle and produces long "spikes".
+    if (!geom.index) {
+        const mat = new THREE.PointsMaterial({
+            size: 2,
+            sizeAttenuation: false,
+            vertexColors: hasColors,
+            color: hasColors ? 0xffffff : 0xdddddd
+        });
+        return new THREE.Points(geom, mat);
+    }
 
     geom.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
         color: 0xdddddd,
+        vertexColors: hasColors,
         flatShading: false
     });
 

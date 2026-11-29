@@ -33,7 +33,7 @@ export function enableCrop() {
     // Оновити матриці і зробити всі частини моделі видимими
     obj.updateMatrixWorld(true);
     obj.traverse(n => {
-        if (n.isMesh) n.visible = true;
+        if (n.isMesh || n.isPoints) n.visible = true;
     });
 
     // Bounding box моделі
@@ -155,6 +155,10 @@ export function applyCrop() {
     cropHistory.push(obj.clone(true));
 
     obj.traverse(node => {
+        if (node.isPoints && node.geometry) {
+            cropPoints(node, cropWorldBox);
+            return;
+        }
         if (!node.isMesh || !node.geometry) return;
 
         const geom = node.geometry.index
@@ -220,6 +224,47 @@ export function applyCrop() {
 }
 
 /**
+ * Crop хмари точок: лишаємо точки всередині CropBox (з кольорами, якщо є).
+ */
+function cropPoints(node, cropWorldBox) {
+    const src = node.geometry;
+    const pos = src.attributes.position;
+    const col = src.attributes.color;
+    const m = node.matrixWorld;
+    const v = new THREE.Vector3();
+
+    const keep = [];
+    for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m);
+        if (cropWorldBox.containsPoint(v)) keep.push(i);
+    }
+    if (keep.length === 0) {
+        node.visible = false;
+        return;
+    }
+
+    const newGeom = new THREE.BufferGeometry();
+    const p = new Float32Array(keep.length * 3);
+    keep.forEach((idx, k) => {
+        p[k * 3] = pos.getX(idx);
+        p[k * 3 + 1] = pos.getY(idx);
+        p[k * 3 + 2] = pos.getZ(idx);
+    });
+    newGeom.setAttribute("position", new THREE.BufferAttribute(p, 3));
+    if (col) {
+        const c = new Float32Array(keep.length * col.itemSize);
+        keep.forEach((idx, k) => {
+            for (let j = 0; j < col.itemSize; j++) c[k * col.itemSize + j] = col.getComponent(idx, j);
+        });
+        newGeom.setAttribute("color", new THREE.BufferAttribute(c, col.itemSize, col.normalized));
+    }
+
+    src.dispose();
+    node.geometry = newGeom;
+    node.visible = true;
+}
+
+/**
  * Undo останнього Crop:
  * - повертає попередню модель із cropHistory
  * - оновлює currentModel у modelLoader
@@ -246,7 +291,7 @@ export function undoLastCrop() {
     // 🔥 Оновити матриці та видимість
     previousObj.updateMatrixWorld(true);
     previousObj.traverse(n => {
-        if (n.isMesh) n.visible = true;
+        if (n.isMesh || n.isPoints) n.visible = true;
     });
 
     // Повністю почистити crop-стан
