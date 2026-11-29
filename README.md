@@ -1,279 +1,201 @@
 # 📘 Video → 3D Mesh Pipeline (Docker-first)
-### COLMAP (Sparse, Docker) + OpenMVS (Dense/Mesh/Texture, Docker) + Web Viewer
+### COLMAP (CUDA, офіційний образ) + OpenMVS (Docker) + Web Viewer
 
-Оновлена версія пайплайна під **Ubuntu 25.10**, з єдиною робочою папкою **`workspace/`**
-та WebGL-вʼювером для швидкого перегляду моделі.
+Пайплайн для **Windows 11 + Docker Desktop (WSL2) + NVIDIA GPU**. На Linux працює так само.
 
-Основний шлях:
+> **`input/video/<file>.mp4` → `input/images/` → COLMAP (GPU) → `workspace/dense/` → OpenMVS → `workspace/output/model.obj`**
 
-> **`input/video/<file>.mp4` → `input/images/` → COLMAP sparse → OpenMVS → `workspace/output/model.obj`**
-
-- COLMAP запускається переважно **через Docker** (є також локальний скрипт).
-- OpenMVS запускається **тільки через Docker**.
-- Вʼювер (`/viewer/index.html`) дозволяє відкривати `model.obj` у браузері (Three.js).
+- COLMAP: офіційний образ **`colmap/colmap:latest`** (4.x, CUDA). Збирати нічого не треба.
+- OpenMVS: збирається локально з `docker/Dockerfile.openmvs` (v2.2.0, CPU).
+- ffmpeg: з хоста, якщо встановлений, інакше з Docker-образу.
+- Вʼювер: React + Three.js у `viewer/`.
 
 ---
 
-## 📂 Структура проєкту
+## 📂 Структура
 
 ```text
-colmap_project/
-  docker/
-    Dockerfile.colmap
-    Dockerfile.openmvs
-    Dockerfile.open3d
-    Dockerfile.blender
+photogram/                   # корінь проєкту (будь-де: C:\, D:\ або всередині WSL)
+  photogram.ps1              # запуск з PowerShell (Windows)
   docker-compose.yml
-
+  docker/Dockerfile.openmvs
+  scripts/                   # bash-скрипти (Linux / WSL)
+    lib/common.sh            # спільні налаштування (образи, GPU, шляхи)
+    0_build_docker_images.sh
+    1_extract_frames.sh
+    2_run_colmap.sh
+    3_convert_bin_to_txt.sh  # опційно
+    4_run_openmvs.sh
+    run_all.sh
   input/
-    video/             # сюди класти відео (boat.mp4 тощо)
-    images/            # сюди автоматично будуть збережені кадри
-
+    video/                   # сюди класти відео
+    images/                  # кадри (створюються автоматично)
   workspace/
-    database.db        # база COLMAP
-    sparse/
-      0/               # sparse-модель (BIN) від COLMAP
-    mvs/               # проміжні файли OpenMVS (scene.mvs, mesh, ... )
-    output/            # фінальна модель model.obj
-
-  python/              # допоміжні Python-утиліти
-  scripts/             # bash-скрипти пайплайна
-
-viewer/
-  index.html           # WebGL-вʼювер (Three.js)
+    database.db              # база COLMAP
+    sparse/0, 1, ...         # sparse-моделі від mapper
+    dense/                   # найбільша модель після андисторсії: images/ + sparse/
+    mvs/                     # проміжні файли OpenMVS
+    output/model.obj         # результат
+  viewer/                    # WebGL-вʼювер
 ```
 
-Усі Docker-контейнери працюють з проєктом, змонтованим у `/app`:
+### Шлях до проєкту
 
-```yaml
-working_dir: /app
-volumes:
-  - .:/app
+Шлях **ніде не прописується**: скрипти визначають корінь проєкту за своїм розташуванням,
+і він монтується в контейнери як `/data`. Це те саме, що робить ручна команда
+
+```powershell
+docker run --rm --gpus all -v "D:\...\colmap_project:/data" colmap/colmap:latest colmap ...
 ```
+
+Необовʼязкова змінна **`PROJECT_DIR`** (за замовчуванням порожня) потрібна тільки тоді,
+коли дані (`input/`, `workspace/`) мають лежати окремо від коду:
+
+```powershell
+$env:PROJECT_DIR = "E:\scans\boat"; .\photogram.ps1 all E:\scans\boat\input\video\boat.mp4
+# або: .\photogram.ps1 all ... -ProjectDir E:\scans\boat
+```
+
+```bash
+PROJECT_DIR=~/scans/boat bash scripts/run_all.sh ~/scans/boat/input/video/boat.mp4
+```
+
+### Де тримати проєкт на Windows
+
+| Розташування | Як запускати | Швидкість I/O у Docker |
+|---|---|---|
+| `C:\...` / `D:\...` | `.\photogram.ps1 ...` з PowerShell | працює, але повільніше (файли йдуть через шар спільного доступу WSL2) |
+| всередині WSL, напр. `~/photogram` (`\\wsl$\Ubuntu\home\<user>\photogram`) | `bash scripts/...` у терміналі WSL або той самий `.\photogram.ps1` | найшвидше |
+
+Для великих відео (тисячі кадрів) краще варіант у WSL. Скрипти попереджають, якщо проєкт лежить на диску Windows.
 
 ---
 
-## 🧱 Попередні залежності (на хості)
+## 🧱 Попередні вимоги
 
-```bash
-sudo apt update
-sudo apt install -y ffmpeg bc docker.io docker-compose-plugin
+1. **Docker Desktop** з бекендом WSL2.
+2. Драйвер **NVIDIA** для Windows (CUDA всередині WSL2 ставити окремо не треба).
+3. Перевірка, що GPU видно в контейнері:
+
+```powershell
+docker run --rm --gpus all colmap/colmap:latest nvidia-smi
 ```
 
-Перевірити Docker:
+4. Для запуску з PowerShell, якщо скрипти заблоковані політикою:
 
-```bash
-docker info
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
+
+5. Якщо клонуєте репозиторій з Windows, `.gitattributes` сам тримає `*.sh` з LF.
+   Якщо репо вже було склоноване з CRLF, закомітьте або збережіть свої зміни (команда нижче їх відкине)
+   і перечитайте файли з репозиторію: `git rm --cached -r . ; git reset --hard`.
+
 ---
 
-## 🛠️ Права на виконання скриптів
+## 🚀 Швидкий старт
 
-Після клонування або розпакування проєкту надайте скриптам право на виконання:
-```bash
-chmod +x scripts/*.sh
-```
-або рекурсивно:
-```bash
-find scripts/ -type f -name "*.sh" -exec chmod +x {} \;
-```
-Тепер можна запускати скрипти:
-```bash
-bash scripts/run_all.sh input/video/boat.mp4
-```
-або напряму:
-```bash
-./scripts/2_run_colmap.sh
-```
----
+### Windows (PowerShell)
 
-## 🐳 1. Зібрати Docker-образи
+```powershell
+cd D:\colmap_project_with_viewer_final\colmap_project   # або де лежить проєкт
+.\photogram.ps1 setup                                   # pull COLMAP/ffmpeg, збірка OpenMVS, перевірка GPU
+.\photogram.ps1 all input\video\boat.mp4                # повний пайплайн
+```
+
+Окремі кроки:
+
+```powershell
+.\photogram.ps1 gpu                            # nvidia-smi у контейнері
+.\photogram.ps1 frames input\video\boat.mp4    # кадри (-Factor 4 = кожен 4-й)
+.\photogram.ps1 colmap                         # COLMAP на GPU
+.\photogram.ps1 colmap -Cpu                    # COLMAP без GPU
+.\photogram.ps1 txt                            # опційно: BIN -> TXT
+.\photogram.ps1 openmvs                        # OpenMVS (-SkipRefine, -DenseResLevel 2 ...)
+Get-Help .\photogram.ps1 -Detailed             # усі параметри
+```
+
+### Linux / WSL (bash)
 
 ```bash
-cd colmap_project
 bash scripts/0_build_docker_images.sh
-```
-
-Це створить образи:
-
-- `colmap:cli`
-- `openmvs:stable`
-- (опційно) `open3d:cli`, `blender:cli`
-
-Альтернатива через compose:
-
-```bash
-docker compose build
-```
-
----
-
-## 🎞 2. Витягнути кадри з відео
-
-Поклади відео у:
-
-```text
-colmap_project/input/video/boat.mp4
-```
-
-Запуск:
-
-```bash
-bash scripts/1_extract_frames.sh input/video/boat.mp4
-```
-
-Скрипт:
-
-- аналізує відео через `ffprobe` (кількість кадрів),
-- підбирає коефіцієнт прорідження (FACTOR = 1/3/5/8/10),
-- витягує кадри з `ffmpeg` у:
-
-```text
-input/images/frame_00001.jpg, ...
-```
-
----
-
-## 🧠 3. COLMAP sparse reconstruction
-
-Робоча папка — `workspace/`.
-
-### Варіант A — **Docker (рекомендовано)**
-
-```bash
-bash scripts/2_run_colmap_sparse_docker.sh
-```
-
-COLMAP:
-
-- створює `workspace/database.db`,
-- виконує `feature_extractor` + `sequential_matcher`,
-- запускає `mapper`,
-- результат:
-
-```text
-workspace/sparse/0/
-    cameras.bin
-    images.bin
-    points3D.bin
-```
-
-### Варіант B — локально (без Docker, якщо COLMAP встановлено на хості)
-
-```bash
-bash scripts/2_run_colmap_sparse.sh
-```
-
-Робить те саме, але викликає `colmap` напряму на хості.
-
----
-
-## 🔁 4. (Опціонально) BIN → TXT
-
-Якщо потрібно отримати текстові файли COLMAP (`cameras.txt`, `images.txt`, `points3D.txt`):
-
-### Локально:
-
-```bash
-bash scripts/!3_convert_bin_to_txt.sh
-```
-
-### Через Docker:
-
-```bash
-bash scripts/!3_convert_bin_to_txt_docker.sh
-```
-
-> Основний OpenMVS-пайплайн TXT **не потребує**, працює напряму з BIN.
-
----
-
-## 🧱 5. OpenMVS (dense + mesh + texture через Docker)
-
-Основний скрипт:
-
-```bash
-bash scripts/4_run_openmvs_docker.sh
-```
-
-Він виконує послідовність:
-
-1. **InterfaceCOLMAP**  
-   - читає `workspace/sparse/0` (BIN)  
-   - створює `workspace/mvs/scene.mvs`
-
-2. **DensifyPointCloud** (`resolution-level 2`, під твій ноут)  
-   - `workspace/mvs/scene_dense.mvs`
-
-3. **ReconstructMesh** (`smooth 1`)  
-   - `workspace/mvs/mesh.ply`
-
-4. **RefineMesh** (`resolution-level 2`, `max-face-area 128`)  
-   - `workspace/mvs/mesh_refine.ply`  
-   - обмежує максимальну площу грані, дає стабільну деталізацію
-
-5. **TextureMesh** (дефолтна якість, без `--quality high`)  
-   - `workspace/output/model.obj` (формат OBJ)
-
----
-
-## 🚀 6. Повний пайплайн однією командою
-
-```bash
 bash scripts/run_all.sh input/video/boat.mp4
+
+# окремо
+bash scripts/1_extract_frames.sh input/video/boat.mp4
+bash scripts/2_run_colmap.sh
+USE_GPU=0 bash scripts/2_run_colmap.sh          # без GPU
+bash scripts/4_run_openmvs.sh
 ```
-
-Послідовність:
-
-1. `1_extract_frames.sh input/video/boat.mp4`
-2. `2_run_colmap_sparse_docker.sh`
-3. `4_run_openmvs_docker.sh`
-
-> BIN→TXT крок *опціональний* і сюди **не входить**.
 
 ---
 
-## 🌐 7. WebGL-вʼювер (Three.js)
+## ⚙️ Параметри
 
-У корені архіву є папка `viewer/` з файлом `index.html`.
+| bash (змінна) | PowerShell | За замовч. | Опис |
+|---|---|---|---|
+| `USE_GPU` | `-Cpu` | `1` | GPU для SIFT, матчингу і bundle adjustment |
+| `CAMERA_MODEL` | `-CameraModel` | `OPENCV` | модель камери (з дисторсією; далі андисторсія) |
+| `MAX_IMAGE_SIZE` | `-MaxImageSize` | `4096` | макс. сторона кадру для SIFT |
+| `SEQ_OVERLAP` | `-SeqOverlap` | `15` | скільки сусідніх кадрів матчити |
+| `MIN_NUM_MATCHES` | `-MinNumMatches` | `15` | мінімум матчів для пари в mapper |
+| `FACTOR` | `-Factor` | авто | брати кожен N-й кадр |
+| `DENSE_RES_LEVEL` | `-DenseResLevel` | `1` | DensifyPointCloud `--resolution-level` |
+| `REFINE_RES_LEVEL` | `-RefineResLevel` | `2` | RefineMesh `--resolution-level` |
+| `MAX_FACE_AREA` | `-MaxFaceArea` | `64` | RefineMesh `--max-face-area` |
+| `SKIP_REFINE` | `-SkipRefine` | `0` | пропустити RefineMesh |
+| `COLMAP_IMAGE` | `-ColmapImage` | `colmap/colmap:latest` | можна закріпити версію, напр. `colmap/colmap:20261109.9263` |
+| `OPENMVS_IMAGE` | `-OpenMvsImage` | `openmvs:stable` | |
+| `FFMPEG_IMAGE` | `-FfmpegImage` | `jrottenberg/ffmpeg:9.1-ubuntu2404` | |
+| `PROJECT_DIR` | `-ProjectDir` | порожньо | тека з даними, якщо вона окремо від коду |
 
-### Варіант A — просто відкрити файл
+---
 
-На десктопі:
+## 🧠 Що робить кожен крок
 
-```text
-viewer/index.html
-```
+**1. Кадри.** `ffprobe` рахує кадри, коефіцієнт прорідження обирається автоматично
+(≤300 → кожен, ≤600 → 3-й, ≤1200 → 5-й, ≤2000 → 8-й, інакше 10-й).
 
-Відкриваєш у браузері (Chrome / Firefox) → обираєш `workspace/output/model.obj`
-або `workspace/output/model.ply` (якщо експортуватимеш PLY).
+**2. COLMAP** (`2_run_colmap.sh` / `photogram.ps1 colmap`):
 
-### Варіант B — через Docker / Nginx
+1. `feature_extractor`: модель камери `OPENCV`, одна камера на все відео, SIFT на GPU.
+2. `sequential_matcher`: матчинг сусідніх кадрів на GPU.
+3. `mapper`: bundle adjustment на GPU (`--Mapper.ba_use_gpu`).
+4. Обирається **найбільша** модель із `workspace/sparse/*`.
+5. `image_undistorter` → `workspace/dense/` (виправлені кадри + PINHOLE-модель для OpenMVS).
+
+> **Зміни CLI після COLMAP 3.8.** `--SiftExtraction.use_gpu/num_threads/max_image_size/gpu_index`
+> тепер `--FeatureExtraction.*`, `--SiftMatching.use_gpu/num_threads/gpu_index` тепер `--FeatureMatching.*`.
+> Параметри алгоритму SIFT (`--SiftExtraction.max_num_features`, `--SiftMatching.max_ratio` тощо) лишились під старими назвами.
+> Скрипти самі визначають, яку схему підтримує образ, тож працюють і зі старими версіями.
+
+**3. (опційно) BIN → TXT**: `workspace/dense/sparse_txt/`.
+
+**4. OpenMVS**: `InterfaceCOLMAP` → `DensifyPointCloud` → `ReconstructMesh` → `RefineMesh` → `TextureMesh`
+→ `workspace/output/model.obj`.
+
+---
+
+## 🐳 docker compose
 
 ```bash
-cd colmap_project
-docker compose up viewer
+docker compose run --rm colmap colmap -h
+docker compose build openmvs
+docker compose up viewer        # http://localhost:8080
 ```
 
-Потім у браузері:
-
-```text
-http://localhost:8080
-```
+Сервіс `colmap` має резервацію GPU (`deploy.resources.reservations.devices`).
 
 ---
 
-## ✅ Очікуваний результат
+## 🌐 Вʼювер (React + Three.js)
 
-Після успішного запуску:
+```bash
+cd viewer
+npm install
+npm start            # dev-сервер: http://localhost:3000
+npm run build        # збірка в viewer/public/dist
+```
 
-- у `workspace/output/model.obj` — готова 3D-модель з текстурами,
-- у `viewer/index.html` — можливість швидко подивитись її прямо в браузері.
-
-Ключові моменти конфігурації під Ubuntu 25.10 та твій ноутбук:
-
-- **`workspace/`** містить усі робочі підпапки: `sparse/`, `mvs/`, `output/`
-- OpenMVS:
-  - `RefineMesh --max-face-area 128` (жорстко задано в скрипті),
-  - без `--quality high` у `TextureMesh` (дефолтна якість, стабільність > максимум).
-- Немає папки `dense/` в структурі проєкту — усі проміжні dense-дані зберігаються в `workspace/mvs/`.
+Після `npm run build` можна віддати збірку через nginx: `docker compose up viewer` → http://localhost:8080,
+або `bash scripts/run_viewer.sh` → http://localhost:8000. У вʼювері відкриваєте `workspace/output/model.obj`.

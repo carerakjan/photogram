@@ -1,49 +1,31 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-###############################################
-#  0_build_docker_images.sh
-#  Збірка Docker-образів для COLMAP + OpenMVS
-###############################################
+# Підготовка Docker-образів:
+#   * COLMAP  — офіційний образ з CUDA (pull, не збираємо)
+#   * OpenMVS — збираємо з docker/Dockerfile.openmvs
+#   * перевірка, що GPU видно в контейнері
 
-PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DOCKER_DIR="$PROJECT_ROOT/docker"
+source "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/lib/common.sh"
 
-echo "==========================================="
-echo "  🐳 Building Docker Images for Pipeline"
-echo "==========================================="
-echo "[*] Project root:   $PROJECT_ROOT"
-echo "[*] Dockerfiles dir: $DOCKER_DIR"
-echo ""
+banner "Docker images for pipeline"
 
-# COLMAP image
-echo "[*] Building colmap:cli ..."
-docker build -f "$DOCKER_DIR/Dockerfile.colmap" -t colmap:cli "$PROJECT_ROOT"
+echo "[*] Pulling $COLMAP_IMAGE ..."
+docker pull "$COLMAP_IMAGE"
 
-# OpenMVS image
-echo "[*] Building openmvs:stable ..."
-docker build -f "$DOCKER_DIR/Dockerfile.openmvs" -t openmvs:stable "$PROJECT_ROOT"
+echo "[*] Building $OPENMVS_IMAGE ..."
+docker build -f "$DOCKER_REPO_ROOT/docker/Dockerfile.openmvs" -t "$OPENMVS_IMAGE" "$DOCKER_REPO_ROOT"
 
-# (Optional) Open3D
-if [ -f "$DOCKER_DIR/Dockerfile.open3d" ]; then
-  echo "[*] Building open3d:cli ..."
-  docker build -f "$DOCKER_DIR/Dockerfile.open3d" -t open3d:cli "$PROJECT_ROOT" || echo '[!] Failed to build open3d:cli (optional)'
+if ! command -v ffmpeg >/dev/null 2>&1; then
+    echo "[*] ffmpeg not found on host, pulling $FFMPEG_IMAGE ..."
+    docker pull "$FFMPEG_IMAGE"
 fi
 
-# (Optional) Blender
-if [ -f "$DOCKER_DIR/Dockerfile.blender" ]; then
-  echo "[*] Building blender:cli ..."
-  docker build -f "$DOCKER_DIR/Dockerfile.blender" -t blender:cli "$PROJECT_ROOT" || echo '[!] Failed to build blender:cli (optional)'
+if [ "$USE_GPU" = "1" ]; then
+    echo "[*] GPU check:"
+    docker run --rm "${DOCKER_GPU_ARGS[@]}" "$COLMAP_IMAGE" nvidia-smi -L \
+        || echo "[!] GPU is not visible in Docker. Use USE_GPU=0 or fix Docker Desktop GPU support."
 fi
 
 echo ""
-echo "==============================================="
-echo "Images ready:"
-echo "   • colmap:cli"
-echo "   • openmvs:stable"
-echo "   • open3d:cli    (optional, if built)"
-echo "   • blender:cli   (optional, if built)"
-echo ""
-echo "Now you can run the pipeline with:"
-echo "   bash scripts/run_all.sh input/video/your_video.mp4"
-echo ""
+echo "Ready. Run:  bash scripts/run_all.sh input/video/your_video.mp4"
