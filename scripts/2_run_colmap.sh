@@ -19,6 +19,9 @@ set -euo pipefail
 #    QUADRATIC_OVERLAP=1    ще й кадри з розривом 16, 32, 64...; 0 = лише сусіди.
 #                           Симетричні об'єкти (перед/зад авто з однаковим номером)
 #                           дають хибні пари, і частина траєкторії «перевертається»
+#    TWO_VIEW_MIN_INLIERS=15  мінімум інлаєрів, щоб пара кадрів вважалась справжньою.
+#                           Більше (напр. 100) відсіює хибні далекі пари (на авто: 45-85
+#                           інлаєрів проти 96-251 у справжніх), лишаючи замикання петлі
 #    MIN_NUM_MATCHES=15     мінімум матчів для пари в mapper
 #    ALIGN_UP=1             повернути модель так, щоб «верх» (за орієнтацією кадрів)
 #                           був +Y; лише поворот, на розміри не впливає. 0 = як є
@@ -32,6 +35,7 @@ MAX_IMAGE_SIZE="${MAX_IMAGE_SIZE:-4096}"
 SEQ_OVERLAP="${SEQ_OVERLAP:-15}"
 ALIGN_UP="${ALIGN_UP:-1}"
 QUADRATIC_OVERLAP="${QUADRATIC_OVERLAP:-1}"
+TWO_VIEW_MIN_INLIERS="${TWO_VIEW_MIN_INLIERS:-15}"
 MIN_NUM_MATCHES="${MIN_NUM_MATCHES:-15}"
 NUM_THREADS="${NUM_THREADS:--1}"
 
@@ -111,6 +115,7 @@ colmap_run sequential_matcher \
     --database_path /data/workspace/database.db \
     --SequentialMatching.overlap "$SEQ_OVERLAP" \
     --SequentialMatching.quadratic_overlap "$QUADRATIC_OVERLAP" \
+    --TwoViewGeometry.min_num_inliers "$TWO_VIEW_MIN_INLIERS" \
     --$FM.use_gpu "$USE_GPU" \
     --$FM.gpu_index "$GPU_INDEX" \
     --$FM.num_threads "$NUM_THREADS"

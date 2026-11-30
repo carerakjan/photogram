@@ -40,6 +40,7 @@ param(
     [int]$MaxImageSize = 4096,
     [int]$SeqOverlap = 15,
     [switch]$NoQuadraticOverlap,        # match only neighbours (symmetric objects give false long-range pairs)
+    [int]$TwoViewMinInliers = 15,       # min inliers for a verified pair; ~100 drops false long-range pairs, keeps loop closure
     [int]$MinNumMatches = 15,
     [switch]$NoAlignUp,                 # keep COLMAP's arbitrary orientation (default: up = +Y from camera orientation)
     [int]$DenseResLevel = 1,
@@ -94,7 +95,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
         exit $LASTEXITCODE
     }
     $envs = @("USE_GPU=$([int]$UseGpu)", "CAMERA_MODEL=$CameraModel", "MAX_IMAGE_SIZE=$MaxImageSize",
-              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))","MIN_NUM_MATCHES=$MinNumMatches", "DENSE_RES_LEVEL=$DenseResLevel",
+              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))", "TWO_VIEW_MIN_INLIERS=$TwoViewMinInliers","MIN_NUM_MATCHES=$MinNumMatches", "DENSE_RES_LEVEL=$DenseResLevel",
               "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
               "OPENMVS_FROM=$OpenMvsFrom", "MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
               "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
@@ -232,7 +233,8 @@ function Step-Colmap {
     Banner '[2/4] sequential_matcher'
     Invoke-Colmap @('sequential_matcher', '--database_path', '/data/workspace/database.db',
         '--SequentialMatching.overlap', "$SeqOverlap",
-        '--SequentialMatching.quadratic_overlap', "$([int](-not $NoQuadraticOverlap))", "--$fm.use_gpu", $g)
+        '--SequentialMatching.quadratic_overlap', "$([int](-not $NoQuadraticOverlap))",
+        '--TwoViewGeometry.min_num_inliers', "$TwoViewMinInliers", "--$fm.use_gpu", $g)
 
     Banner '[3/4] mapper'
     Invoke-Colmap (@('mapper', '--database_path', '/data/workspace/database.db',
