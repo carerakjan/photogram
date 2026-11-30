@@ -140,6 +140,7 @@ bash scripts/4_run_openmvs.sh
 | `SEQ_OVERLAP` | `-SeqOverlap` | `15` | скільки сусідніх кадрів матчити |
 | `QUADRATIC_OVERLAP` | `-NoQuadraticOverlap` | `1` | ще й кадри з розривом 16, 32, 64…; вимкнути для симетричних об'єктів (перед/зад авто з однаковим номером дають хибні пари) |
 | `MIN_NUM_MATCHES` | `-MinNumMatches` | `15` | мінімум матчів для пари в mapper |
+| `ALIGN_UP` | `-NoAlignUp` | `1` | повернути модель «верхом» на +Y за орієнтацією кадрів (`model_orientation_aligner` + поворот); лише поворот, розміри не змінюються |
 | `FACTOR` | `-Factor` | авто | брати кожен N-й кадр |
 | `DENSE_RES_LEVEL` | `-DenseResLevel` | `1` | DensifyPointCloud `--resolution-level` |
 | `REFINE_RES_LEVEL` | `-RefineResLevel` | `2` | RefineMesh `--resolution-level` |

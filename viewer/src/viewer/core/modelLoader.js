@@ -309,9 +309,11 @@ function cleanupCurrentModel() {
 
 function addModelToScene(model) {
     const { scene } = getSceneState();
-    // Level on the ground plane (object above it, ground at y = 0). PCA alone gives
-    // the plane axis but not its sign, so models often came in upside down.
-    // Fall back to PCA when there is no clear ground (< 15% of vertices on one plane).
+    // The pipeline already orients models with up = +Y (from camera orientation, see
+    // scripts/2_run_colmap.sh, step 3b). Here we only fine-level on a near-horizontal
+    // ground plane if there is one (ground -> y = 0). Without a clear ground (boat on
+    // water, small object) the model is kept as loaded. The old PCA orientation is not
+    // used: it knows the plane axis but not its sign, so models often came upside down.
     const level = levelOnGround(model, 0.15);
     if (level) {
         console.log("Levelled on ground:", level);
@@ -321,7 +323,7 @@ function addModelToScene(model) {
         model.position.z -= c.z;
         model.updateMatrixWorld(true);
     } else {
-        autoOrientModelPCA(model);
+        console.log("No clear ground plane: keeping the model orientation as loaded.");
     }
     scene.add(model);
 }

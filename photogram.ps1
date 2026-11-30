@@ -41,6 +41,7 @@ param(
     [int]$SeqOverlap = 15,
     [switch]$NoQuadraticOverlap,        # match only neighbours (symmetric objects give false long-range pairs)
     [int]$MinNumMatches = 15,
+    [switch]$NoAlignUp,                 # keep COLMAP's arbitrary orientation (default: up = +Y from camera orientation)
     [int]$DenseResLevel = 1,
     [int]$RefineResLevel = 2,
     [int]$MaxFaceArea = 64,
@@ -93,7 +94,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
         exit $LASTEXITCODE
     }
     $envs = @("USE_GPU=$([int]$UseGpu)", "CAMERA_MODEL=$CameraModel", "MAX_IMAGE_SIZE=$MaxImageSize",
-              "SEQ_OVERLAP=$SeqOverlap", "QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))","MIN_NUM_MATCHES=$MinNumMatches", "DENSE_RES_LEVEL=$DenseResLevel",
+              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))","MIN_NUM_MATCHES=$MinNumMatches", "DENSE_RES_LEVEL=$DenseResLevel",
               "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
               "OPENMVS_FROM=$OpenMvsFrom", "MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
               "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
@@ -216,7 +217,7 @@ function Step-Colmap {
     if ($UseGpu -and $mapperHelp -match 'Mapper\.ba_use_gpu') { $baGpu = @('--Mapper.ba_use_gpu', '1') }
     $g = [string][int]$UseGpu
 
-    foreach ($p in @('database.db', 'database.db-shm', 'database.db-wal', 'sparse', 'dense')) {
+    foreach ($p in @('database.db', 'database.db-shm', 'database.db-wal', 'sparse', 'sparse_up', 'dense')) {
         $full = Join-Path $ws $p
         if (Test-Path $full) { Remove-Item -Recurse -Force $full }
     }
@@ -245,9 +246,30 @@ function Step-Colmap {
     if (-not $best) { throw 'COLMAP did not produce any sparse model. Try -SeqOverlap 30 or -MinNumMatches 8.' }
     Write-Host "[OK] Using sparse model: workspace\sparse\$($best.Name)"
 
+    # Orientation: up = +Y. model_orientation_aligner (IMAGE-ORIENTATION) puts the vertical,
+    # estimated from how the camera was held, on COLMAP's Y axis (Y down); then a 180 deg
+    # rotation about X (file: scale qw qx qy qz tx ty tz) so the viewer (Y up) shows the model
+    # upright for any object, with or without ground. Rotation only: dimensions unchanged.
+    $undistInput = "/data/workspace/sparse/$($best.Name)"
+    if (-not $NoAlignUp) {
+        Banner '[3b] Align model up (+Y) by camera orientation'
+        New-Item -ItemType Directory -Force -Path (Join-Path $ws 'sparse_up\aligned'), (Join-Path $ws 'sparse_up\model') | Out-Null
+        $script = "set -e; colmap model_orientation_aligner --image_path /data/input/images " +
+            "--input_path /data/workspace/sparse/$($best.Name) --output_path /data/workspace/sparse_up/aligned " +
+            "--method IMAGE-ORIENTATION; echo '1 0 1 0 0 0 0 0' > /tmp/flip_x.txt; " +
+            "colmap model_transformer --input_path /data/workspace/sparse_up/aligned " +
+            "--output_path /data/workspace/sparse_up/model --transform_path /tmp/flip_x.txt"
+        try {
+            Invoke-InProject @() $ColmapImage @('bash', '-c', $script)
+            $undistInput = '/data/workspace/sparse_up/model'
+        } catch {
+            Write-Host '[!] Orientation alignment failed; continuing with the original orientation.'
+        }
+    }
+
     Banner '[4/4] image_undistorter'
     Invoke-Colmap @('image_undistorter', '--image_path', '/data/input/images',
-        '--input_path', "/data/workspace/sparse/$($best.Name)",
+        '--input_path', $undistInput,
         '--output_path', '/data/workspace/dense', '--output_type', 'COLMAP')
     Invoke-Colmap -NoGpu @('model_analyzer', '--path', '/data/workspace/dense/sparse')
     Banner 'COLMAP done: workspace\dense (images + sparse)'

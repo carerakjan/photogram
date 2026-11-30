@@ -20,6 +20,8 @@ set -euo pipefail
 #                           Симетричні об'єкти (перед/зад авто з однаковим номером)
 #                           дають хибні пари, і частина траєкторії «перевертається»
 #    MIN_NUM_MATCHES=15     мінімум матчів для пари в mapper
+#    ALIGN_UP=1             повернути модель так, щоб «верх» (за орієнтацією кадрів)
+#                           був +Y; лише поворот, на розміри не впливає. 0 = як є
 ############################################################
 
 source "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/lib/common.sh"
@@ -28,6 +30,7 @@ CAMERA_MODEL="${CAMERA_MODEL:-OPENCV}"
 SINGLE_CAMERA="${SINGLE_CAMERA:-1}"
 MAX_IMAGE_SIZE="${MAX_IMAGE_SIZE:-4096}"
 SEQ_OVERLAP="${SEQ_OVERLAP:-15}"
+ALIGN_UP="${ALIGN_UP:-1}"
 QUADRATIC_OVERLAP="${QUADRATIC_OVERLAP:-1}"
 MIN_NUM_MATCHES="${MIN_NUM_MATCHES:-15}"
 NUM_THREADS="${NUM_THREADS:--1}"
@@ -83,7 +86,7 @@ if [ "$USE_GPU" = "1" ]; then
 fi
 
 banner "Cleaning previous COLMAP results"
-rm -rf "$WS/database.db" "$WS/database.db-shm" "$WS/database.db-wal" "$WS/sparse" "$WS/dense"
+rm -rf "$WS/database.db" "$WS/database.db-shm" "$WS/database.db-wal" "$WS/sparse" "$WS/sparse_up" "$WS/dense"
 mkdir -p "$WS/sparse"
 
 ############################################################
@@ -149,12 +152,36 @@ fi
 echo "[✓] Using sparse model: workspace/sparse/$best"
 
 ############################################################
+# 3b. Орієнтація: «верх» = +Y
+#     model_orientation_aligner (IMAGE-ORIENTATION) оцінює вертикаль за тим, як
+#     тримали камеру, і кладе її на вісь Y COLMAP (Y вниз). Далі поворот на 180°
+#     навколо X (файл: scale qw qx qy qz tx ty tz), щоб у вʼювері (Y вгору) модель
+#     стояла правильно для будь-якого об'єкта, з землею чи без (вода).
+############################################################
+UNDIST_INPUT="/data/workspace/sparse/$best"
+if [ "$ALIGN_UP" = "1" ]; then
+    banner "[3b] Align model up (+Y) by camera orientation"
+    mkdir -p "$WS/sparse_up/aligned" "$WS/sparse_up/model"
+    if docker_run "$COLMAP_IMAGE" bash -c "set -e
+        colmap model_orientation_aligner --image_path /data/input/images \
+            --input_path /data/workspace/sparse/$best --output_path /data/workspace/sparse_up/aligned \
+            --method IMAGE-ORIENTATION
+        echo '1 0 1 0 0 0 0 0' > /tmp/flip_x.txt
+        colmap model_transformer --input_path /data/workspace/sparse_up/aligned \
+            --output_path /data/workspace/sparse_up/model --transform_path /tmp/flip_x.txt"; then
+        UNDIST_INPUT="/data/workspace/sparse_up/model"
+    else
+        echo "[!] Orientation alignment failed; continuing with the original orientation."
+    fi
+fi
+
+############################################################
 # 4. UNDISTORT -> workspace/dense (вхід для OpenMVS)
 ############################################################
 banner "[4/4] image_undistorter"
 colmap_run image_undistorter \
     --image_path /data/input/images \
-    --input_path "/data/workspace/sparse/$best" \
+    --input_path "$UNDIST_INPUT" \
     --output_path /data/workspace/dense \
     --output_type COLMAP
 

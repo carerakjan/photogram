@@ -41,6 +41,12 @@ function collectSample(obj) {
     return pts;
 }
 
+// Only planes within this angle of the Y axis can be the ground. The pipeline delivers
+// models with up = +Y (camera orientation), so a hull side or a wall is never taken
+// for the ground; the margin also covers older, unaligned models (~25 deg off).
+const MAX_GROUND_TILT_DEG = 30;
+const MIN_ABS_NY = Math.cos(THREE.MathUtils.degToRad(MAX_GROUND_TILT_DEG));
+
 function ransacPlane(pts, threshold) {
     let best = null, bestCount = 0;
     const plane = new THREE.Plane();
@@ -50,6 +56,7 @@ function ransacPlane(pts, threshold) {
         const c = pts[(Math.random() * pts.length) | 0];
         plane.setFromCoplanarPoints(a, b, c);
         if (!isFinite(plane.normal.x) || plane.normal.lengthSq() < 0.5) continue;
+        if (Math.abs(plane.normal.y) < MIN_ABS_NY) continue;
         let count = 0;
         for (const p of pts) if (Math.abs(plane.distanceToPoint(p)) < threshold) count++;
         if (count > bestCount) { bestCount = count; best = plane.clone(); }
@@ -132,10 +139,10 @@ function filterPoints(node, keep) {
 }
 
 /**
- * Finds the ground plane and levels the model on it: ground -> y = 0, object above
- * (+Y). Used on load, so models no longer appear upside down. Returns null (and
- * leaves the model untouched) if the dominant plane holds less than minInlierShare
- * of the sampled vertices, i.e. there is no clear ground.
+ * Finds the (near-horizontal) ground plane and levels the model on it: ground -> y = 0,
+ * object above (+Y). Returns null and leaves the model untouched if there is no clear
+ * ground (less than minInlierShare of the sampled vertices on one near-horizontal
+ * plane), e.g. a boat on water: then the pipeline's camera-based orientation is kept.
  */
 export function levelOnGround(obj, minInlierShare = 0) {
     obj.updateMatrixWorld(true);
