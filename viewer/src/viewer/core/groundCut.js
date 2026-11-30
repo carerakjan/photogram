@@ -183,6 +183,54 @@ export function levelOnGround(obj, minInlierShare = 0) {
 }
 
 /**
+ * Second pass after levelOnGround: refit the plane using only the ground around the
+ * object. Reconstructed ground far from the object is often slightly curved (pose drift,
+ * lens distortion), so the plane of the whole scene can pass above the real ground
+ * under the object and cut through the wheels. Returns the local sigma or null.
+ */
+function refitLocalGround(obj, level) {
+    obj.updateMatrixWorld(true);
+    const pts = collectSample(obj);
+    const { diag, threshold } = level;
+
+    // The object = what is clearly above the ground; robust centre and radius of its footprint.
+    const objPts = pts.filter(p => p.y > 0.03 * diag);
+    if (objPts.length < 50) return null;
+    const med = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+    const cx = med(objPts.map(p => p.x)), cz = med(objPts.map(p => p.z));
+    const r = objPts.map(p => Math.hypot(p.x - cx, p.z - cz)).sort((a, b) => a - b);
+    const R = r[Math.floor(r.length * 0.8)];
+
+    // Ground candidates: around the object, in a wide band around the global plane.
+    const cand = pts.filter(p => Math.hypot(p.x - cx, p.z - cz) < 1.5 * R && Math.abs(p.y) < 0.02 * diag);
+    if (cand.length < 100) return null;
+    const { plane: rough } = ransacPlane(cand, threshold);
+    if (!rough) return null;
+    let plane = refinePlane(cand, rough, threshold);
+    const sigmaOf = () => {
+        const d = cand.map(p => Math.abs(plane.distanceToPoint(p))).filter(x => x < threshold).sort((a, b) => a - b);
+        return 1.4826 * d[d.length >> 1];
+    };
+    plane = refinePlane(cand, plane, Math.max(3 * sigmaOf(), 1e-9));
+    const sigma = sigmaOf();
+    if (plane.normal.y < 0) plane.negate();
+
+    const q = new THREE.Quaternion().setFromUnitVectors(plane.normal.clone(), new THREE.Vector3(0, 1, 0));
+    obj.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));
+    obj.updateMatrixWorld(true);
+    obj.position.y -= plane.coplanarPoint(new THREE.Vector3()).applyQuaternion(q).y;
+    obj.updateMatrixWorld(true);
+
+    return {
+        sigma,
+        localTiltDeg: THREE.MathUtils.radToDeg(plane.normal.angleTo(new THREE.Vector3(0, 1, 0))),
+        // local ground height relative to the global plane (+ = above)
+        localGroundOffset: -plane.constant,
+        objectRadius: R
+    };
+}
+
+/**
  * Levels the model on the ground (see levelOnGround) and removes the ground layer.
  * Returns stats for the console / UI, or null.
  */
@@ -191,8 +239,10 @@ export function cutGround() {
     if (!obj) return null;
     const level = levelOnGround(obj);
     if (!level) return null;
+    // Refit on the ground around the object; fall back to the global plane.
+    const local = refitLocalGround(obj, level);
 
-    const cutY = CUT_SIGMAS * level.sigma;
+    const cutY = CUT_SIGMAS * (local ? local.sigma : level.sigma);
     let removed = 0;
     obj.traverse(n => {
         if (n.isMesh && n.geometry) {
@@ -202,7 +252,7 @@ export function cutGround() {
         }
     });
 
-    const stats = { ...level, removed, cutHeight: cutY };
+    const stats = { ...level, local, removed, cutHeight: cutY };
     console.log("Ground cut:", stats);
     return stats;
 }
