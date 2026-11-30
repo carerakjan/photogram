@@ -65,9 +65,9 @@ export function CropMenu() {
 
                 <Menu.Item
                     leftSection={<IconLayersSubtract size={16} />}
-                    onClick={() => viewerCore.cutGround()}
+                    onClick={() => viewerCore.groundCutStart()}
                 >
-                    Cut Ground (auto)
+                    Cut Ground...
                 </Menu.Item>
 
                 <Divider />

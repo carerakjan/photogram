@@ -1,13 +1,13 @@
 // src/viewer/core/groundCut.js
 //
-// Automatic ground removal:
-//   1) RANSAC finds the dominant plane (the ground) in a sample of vertices,
-//   2) least squares refines it on the inliers,
+// Ground levelling and removal:
+//   1) RANSAC finds the dominant near-horizontal plane (the ground),
+//   2) least squares refines it on the inliers, then again on the ground around
+//      the object only (the far ground is often slightly curved),
 //   3) the model is rotated/moved so the ground is the plane y = 0 (up = +Y),
-//   4) triangles lying entirely within the ground layer are removed.
-// Triangles that only touch the ground (bottom of the tyres) are kept, so the
-// object's height is not reduced. Ground patches outside the layer (kerbs,
-// rough gravel) may remain; remove them with Crop.
+//   4) the operator picks the cut height with a live preview; Apply removes
+//      triangles lying entirely below it. Triangles that only touch the cut
+//      (bottom of the tyres) are kept, so the object's height is not reduced.
 
 import * as THREE from "three";
 import numeric from "numeric";
@@ -237,19 +237,99 @@ function refitLocalGround(obj, level) {
     };
 }
 
+// ======================================================================
+// Interactive ground cut: prepare -> preview(cutY) ... -> apply(cutY) | cancel
+// The operator picks the cut height with a slider; the preview hides everything
+// below the cut with a renderer clipping plane (geometry untouched) and shows the
+// cut plane as a translucent sheet. Only Apply changes the geometry.
+// ======================================================================
+
+let preview = null; // { clip: THREE.Plane, sheet: THREE.Mesh, materials: [] }
+
+function modelMaterials(obj) {
+    const mats = new Set();
+    obj.traverse(n => {
+        if ((n.isMesh || n.isPoints) && n.material) {
+            (Array.isArray(n.material) ? n.material : [n.material]).forEach(m => mats.add(m));
+        }
+    });
+    return [...mats];
+}
+
 /**
- * Levels the model on the ground (see levelOnGround) and removes the ground layer.
- * Returns stats for the console / UI, or null.
+ * Levels the model on the ground (global, then local refit) without removing anything.
+ * Returns { suggested, min, max, objectHeight, sigma } in scene units, or null if no
+ * near-horizontal ground was found.
  */
-export function cutGround() {
+export function prepareGroundCut() {
     const obj = getCurrentModel();
     if (!obj) return null;
     const level = levelOnGround(obj);
     if (!level) return null;
-    // Refit on the ground around the object; fall back to the global plane.
     const local = refitLocalGround(obj, level);
+    const sigma = local ? local.sigma : level.sigma;
 
-    const cutY = CUT_SIGMAS * (local ? local.sigma : level.sigma);
+    // Object height: high percentile of the sample above the ground (robust to spikes).
+    const ys = collectSample(obj).map(p => p.y).filter(y => y > 0).sort((a, b) => a - b);
+    const objectHeight = ys.length ? ys[Math.floor(ys.length * 0.98)] : level.diag * 0.1;
+
+    const info = {
+        suggested: CUT_SIGMAS * sigma,
+        min: -0.05 * objectHeight,
+        max: 0.25 * objectHeight,
+        objectHeight,
+        sigma
+    };
+    console.log("Ground cut prepared:", { ...info, level, local });
+    return info;
+}
+
+/** Show the result of cutting at height cutY without changing the geometry. */
+export function previewGroundCut(cutY, renderer, scene) {
+    const obj = getCurrentModel();
+    if (!obj) return;
+    if (!preview) {
+        renderer.localClippingEnabled = true;
+        const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const materials = modelMaterials(obj);
+        materials.forEach(m => { m.clippingPlanes = [clip]; m.needsUpdate = true; });
+
+        const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+        const s = 1.2 * Math.max(size.x, size.z);
+        const sheet = new THREE.Mesh(
+            new THREE.PlaneGeometry(s, s),
+            new THREE.MeshBasicMaterial({
+                color: 0xff6a3d, transparent: true, opacity: 0.25,
+                side: THREE.DoubleSide, depthWrite: false
+            })
+        );
+        sheet.rotation.x = -Math.PI / 2;
+        const c = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+        sheet.position.set(c.x, 0, c.z);
+        scene.add(sheet);
+        preview = { clip, sheet, materials };
+    }
+    // Plane keeps points with y > cutY: normal (0,1,0), constant -cutY.
+    preview.clip.constant = -cutY;
+    preview.sheet.position.y = cutY;
+}
+
+/** Remove the preview (clipping and the sheet); geometry is unchanged. */
+export function clearGroundCutPreview(scene) {
+    if (!preview) return;
+    preview.materials.forEach(m => { m.clippingPlanes = null; m.needsUpdate = true; });
+    scene.remove(preview.sheet);
+    preview.sheet.geometry.dispose();
+    preview.sheet.material.dispose();
+    preview = null;
+}
+
+/** Remove triangles/points lying entirely below cutY. Returns the number removed. */
+export function applyGroundCut(cutY, scene) {
+    clearGroundCutPreview(scene);
+    const obj = getCurrentModel();
+    if (!obj) return 0;
+    obj.updateMatrixWorld(true);
     let removed = 0;
     obj.traverse(n => {
         if (n.isMesh && n.geometry) {
@@ -258,9 +338,7 @@ export function cutGround() {
             removed += filterPoints(n, p => p.y > cutY);
         }
     });
-
-    const stats = { ...level, local, removed, cutHeight: cutY };
-    console.log("Ground cut:", stats);
-    return stats;
+    console.log("Ground cut applied:", { cutY, removed });
+    return removed;
 }
 

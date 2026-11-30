@@ -46,7 +46,13 @@ import {
 } from "./core/measure";
 
 import { flattenModel } from "./core/flattenModel";
-import { cutGround } from "./core/groundCut";
+import {
+    prepareGroundCut,
+    previewGroundCut,
+    applyGroundCut,
+    clearGroundCutPreview
+} from "./core/groundCut";
+import { getSceneState } from "./core/initScene";
 
 import {
     initTransformControls,
@@ -228,10 +234,38 @@ const viewerCore = {
     // -------------------------------------------------------------------
     // GEOMETRY OPERATIONS
     // -------------------------------------------------------------------
-    // Find the ground plane, level the model on it (y = 0) and remove the ground layer.
-    cutGround() {
+    // Ground cut with operator control: start levels the model on the ground and opens
+    // the panel (event "groundCut:open"); preview/apply/cancel are driven by its slider.
+    groundCutStart() {
         pushState("ground-cut");
-        return cutGround();
+        const info = prepareGroundCut();
+        if (!info) {
+            viewerEvents.emit("groundCut:error", "No near-horizontal ground plane found");
+            return null;
+        }
+        const { renderer, scene } = getSceneState();
+        previewGroundCut(info.suggested, renderer, scene);
+        viewerEvents.emit("groundCut:open", info);
+        return info;
+    },
+
+    groundCutPreview(cutY) {
+        const { renderer, scene } = getSceneState();
+        previewGroundCut(cutY, renderer, scene);
+    },
+
+    groundCutApply(cutY) {
+        const { scene } = getSceneState();
+        const removed = applyGroundCut(cutY, scene);
+        viewerEvents.emit("groundCut:close");
+        return removed;
+    },
+
+    // Keeps the levelling (useful on its own), removes only the preview.
+    groundCutCancel() {
+        const { scene } = getSceneState();
+        clearGroundCutPreview(scene);
+        viewerEvents.emit("groundCut:close");
     },
 
     flatten() {
