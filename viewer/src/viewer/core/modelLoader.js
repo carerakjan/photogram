@@ -6,6 +6,7 @@ import { getSceneState } from "./initScene";
 
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 
 // ======================================================================
@@ -13,6 +14,9 @@ import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 // ======================================================================
 
 let currentModel = null;
+
+// Object URLs of picked texture files; revoked when the model is replaced.
+let objectUrls = [];
 
 // задаємо базову висоту моделі після нормалізації (для consistency)
 const NORMALIZED_HEIGHT = 1.0;
@@ -114,8 +118,14 @@ function autoOrientModelPCA(object) {
  * Основний метод завантаження
  * file: File (from <input type="file"> or React)
  */
-export async function loadModel(file) {
-    const ext = file.name.split(".").pop().toLowerCase();
+export async function loadModel(fileOrFiles) {
+    // One File, or a FileList/array: model + companions (.mtl, textures).
+    const files = fileOrFiles instanceof File ? [fileOrFiles] : Array.from(fileOrFiles || []);
+    const extOf = f => f.name.split(".").pop().toLowerCase();
+    const file = files.find(f => ["glb", "gltf", "obj", "ply"].includes(extOf(f)));
+    if (!file) throw new Error("No model file (.glb, .gltf, .obj, .ply) selected");
+    const ext = extOf(file);
+    const extraFiles = files.filter(f => f !== file);
 
     cleanupCurrentModel();
 
@@ -124,7 +134,7 @@ export async function loadModel(file) {
     if (ext === "glb" || ext === "gltf") {
         model = await loadGLB(file);
     } else if (ext === "obj") {
-        model = await loadOBJ(file);
+        model = await loadOBJ(file, extraFiles);
     } else if (ext === "ply") {
         model = await loadPLY(file);
     } else {
@@ -169,13 +179,40 @@ async function loadGLB(file) {
     });
 }
 
-// TODO: load the texture. OpenMVS TextureMesh writes model.obj + model.mtl +
-// model_material_0_map_Kd.jpg, but only the .obj is parsed here, so the model is grey.
-// Let the user pick all three files (multiple <input>), parse the .mtl with MTLLoader,
-// resolve map_Kd to the picked .jpg via URL.createObjectURL, then objLoader.setMaterials().
-async function loadOBJ(file) {
+/**
+ * OBJ with optional texture. OpenMVS TextureMesh writes model.obj + model.mtl +
+ * model_material_0_map_Kd.jpg; the user selects all of them in one dialog.
+ * Without the .mtl the model is loaded grey, as before.
+ */
+async function loadOBJ(file, extraFiles = []) {
     const text = await file.text();
     const loader = new OBJLoader();
+
+    const mtlFile = extraFiles.find(f => f.name.toLowerCase().endsWith(".mtl"));
+    if (mtlFile) {
+        // Texture paths in the .mtl are bare file names: map them to the picked files.
+        const byName = new Map();
+        for (const f of extraFiles) {
+            const url = URL.createObjectURL(f);
+            objectUrls.push(url);
+            byName.set(f.name.toLowerCase(), url);
+        }
+        const manager = new THREE.LoadingManager();
+        manager.setURLModifier(url => {
+            const name = decodeURIComponent(url.split(/[\\/]/).pop()).toLowerCase();
+            if (byName.has(name)) return byName.get(name);
+            console.warn(`Texture "${name}" was not selected together with the .mtl`);
+            return url;
+        });
+
+        const mtlLoader = new MTLLoader(manager);
+        // OpenMVS writes "Tr 1.0" meaning opaque; Three reads Tr as transparency,
+        // so without inverting it the model would be invisible.
+        mtlLoader.setMaterialOptions({ invertTrProperty: true });
+        const materials = mtlLoader.parse(await mtlFile.text(), "");
+        materials.preload();
+        loader.setMaterials(materials);
+    }
 
     const obj = loader.parse(text);
     obj.traverse(c => {
@@ -257,6 +294,9 @@ function centerModel(model) {
 
 function cleanupCurrentModel() {
     const { scene } = getSceneState();
+
+    objectUrls.forEach(u => URL.revokeObjectURL(u));
+    objectUrls = [];
 
     if (!currentModel) return;
 

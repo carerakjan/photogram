@@ -165,11 +165,16 @@ export function applyCrop() {
             ? node.geometry.toNonIndexed()
             : node.geometry.clone();
         const posAttr = geom.attributes.position;
+        // Keep UVs and vertex colors, otherwise a textured model turns grey after Crop.
+        const uvAttr = geom.attributes.uv;
+        const colAttr = geom.attributes.color;
 
         const worldMatrix = node.matrixWorld.clone();
         invWorldMatrix.copy(worldMatrix).invert();
 
         const newPositions = [];
+        const newUVs = [];
+        const newColors = [];
 
         const v1 = new THREE.Vector3();
         const v2 = new THREE.Vector3();
@@ -199,6 +204,10 @@ export function applyCrop() {
                     v2.x, v2.y, v2.z,
                     v3.x, v3.y, v3.z
                 );
+                for (let k = i; k < i + 3; k++) {
+                    if (uvAttr) newUVs.push(uvAttr.getX(k), uvAttr.getY(k));
+                    if (colAttr) for (let j = 0; j < colAttr.itemSize; j++) newColors.push(colAttr.getComponent(k, j));
+                }
             }
         }
 
@@ -208,6 +217,8 @@ export function applyCrop() {
                 "position",
                 new THREE.Float32BufferAttribute(newPositions, 3)
             );
+            if (uvAttr) newGeom.setAttribute("uv", new THREE.Float32BufferAttribute(newUVs, 2));
+            if (colAttr) newGeom.setAttribute("color", new THREE.Float32BufferAttribute(newColors, colAttr.itemSize));
             newGeom.computeVertexNormals();
 
             node.geometry.dispose();

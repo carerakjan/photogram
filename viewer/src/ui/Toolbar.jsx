@@ -70,9 +70,14 @@ export default function Toolbar() {
           Load
           <input
             type="file"
-            accept=".glb,.gltf,.obj,.ply"
+            accept=".glb,.gltf,.obj,.ply,.mtl,.jpg,.jpeg,.png"
+            multiple
             hidden
-            onChange={(e) => viewerCore.loadFile(e.target.files[0])}
+            onChange={(e) => {
+              // OBJ: select model.obj + model.mtl + texture .jpg together
+              viewerCore.loadFile(Array.from(e.target.files));
+              e.target.value = "";
+            }}
           />
         </Button>
 
