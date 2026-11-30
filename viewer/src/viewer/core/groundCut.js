@@ -1,0 +1,209 @@
+// src/viewer/core/groundCut.js
+//
+// Automatic ground removal:
+//   1) RANSAC finds the dominant plane (the ground) in a sample of vertices,
+//   2) least squares refines it on the inliers,
+//   3) the model is rotated/moved so the ground is the plane y = 0 (up = +Y),
+//   4) triangles lying entirely within the ground layer are removed.
+// Triangles that only touch the ground (bottom of the tyres) are kept, so the
+// object's height is not reduced. Ground patches outside the layer (kerbs,
+// rough gravel) may remain; remove them with Crop.
+
+import * as THREE from "three";
+import numeric from "numeric";
+import { getCurrentModel } from "./modelLoader";
+
+const MAX_SAMPLES = 60000;
+const ITERATIONS = 400;
+// Inlier distance as a fraction of the model's bounding-box diagonal.
+const INLIER_FRACTION = 0.004;
+// Ground layer to remove = this many robust sigmas of the ground points above the plane.
+const CUT_SIGMAS = 3.0;
+
+function collectSample(obj) {
+    const nodes = [];
+    let total = 0;
+    obj.traverse(n => {
+        if ((n.isMesh || n.isPoints) && n.geometry?.attributes?.position) {
+            nodes.push(n);
+            total += n.geometry.attributes.position.count;
+        }
+    });
+    const stride = Math.max(1, Math.ceil(total / MAX_SAMPLES));
+    const pts = [];
+    const v = new THREE.Vector3();
+    for (const n of nodes) {
+        const pos = n.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i += stride) {
+            pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(n.matrixWorld).clone());
+        }
+    }
+    return pts;
+}
+
+function ransacPlane(pts, threshold) {
+    let best = null, bestCount = 0;
+    const plane = new THREE.Plane();
+    for (let it = 0; it < ITERATIONS; it++) {
+        const a = pts[(Math.random() * pts.length) | 0];
+        const b = pts[(Math.random() * pts.length) | 0];
+        const c = pts[(Math.random() * pts.length) | 0];
+        plane.setFromCoplanarPoints(a, b, c);
+        if (!isFinite(plane.normal.x) || plane.normal.lengthSq() < 0.5) continue;
+        let count = 0;
+        for (const p of pts) if (Math.abs(plane.distanceToPoint(p)) < threshold) count++;
+        if (count > bestCount) { bestCount = count; best = plane.clone(); }
+    }
+    return { plane: best, inliers: bestCount };
+}
+
+// Least-squares plane through the inliers (normal = smallest-variance axis).
+function refinePlane(pts, plane, threshold) {
+    const inl = pts.filter(p => Math.abs(plane.distanceToPoint(p)) < threshold);
+    const c = new THREE.Vector3();
+    inl.forEach(p => c.add(p));
+    c.divideScalar(inl.length);
+    const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (const p of inl) {
+        const d = [p.x - c.x, p.y - c.y, p.z - c.z];
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cov[i][j] += d[i] * d[j];
+    }
+    const eig = numeric.eig(cov);
+    const vals = eig.lambda.x;
+    let k = 0;
+    if (vals[1] < vals[k]) k = 1;
+    if (vals[2] < vals[k]) k = 2;
+    const n = new THREE.Vector3(eig.E.x[0][k], eig.E.x[1][k], eig.E.x[2][k]).normalize();
+    return new THREE.Plane().setFromNormalAndCoplanarPoint(n, c);
+}
+
+function filterTriangles(node, keep) {
+    const src = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry;
+    const pos = src.attributes.position;
+    const extra = ["uv", "color"].filter(a => src.attributes[a]);
+    const out = { position: [] };
+    extra.forEach(a => (out[a] = []));
+    const m = node.matrixWorld;
+    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    let removed = 0;
+    for (let i = 0; i + 2 < pos.count; i += 3) {
+        for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, i + k).applyMatrix4(m);
+        if (!keep(v[0], v[1], v[2])) { removed++; continue; }
+        for (let k = i; k < i + 3; k++) {
+            out.position.push(pos.getX(k), pos.getY(k), pos.getZ(k));
+            for (const a of extra) {
+                const attr = src.attributes[a];
+                for (let j = 0; j < attr.itemSize; j++) out[a].push(attr.getComponent(k, j));
+            }
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(out.position, 3));
+    for (const a of extra) g.setAttribute(a, new THREE.Float32BufferAttribute(out[a], src.attributes[a].itemSize));
+    g.computeVertexNormals();
+    node.geometry.dispose();
+    node.geometry = g;
+    return removed;
+}
+
+function filterPoints(node, keep) {
+    const src = node.geometry;
+    const pos = src.attributes.position;
+    const extra = ["color"].filter(a => src.attributes[a]);
+    const out = { position: [] };
+    extra.forEach(a => (out[a] = []));
+    const v = new THREE.Vector3();
+    let removed = 0;
+    for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
+        if (!keep(v)) { removed++; continue; }
+        out.position.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+        for (const a of extra) {
+            const attr = src.attributes[a];
+            for (let j = 0; j < attr.itemSize; j++) out[a].push(attr.getComponent(i, j));
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(out.position, 3));
+    for (const a of extra) g.setAttribute(a, new THREE.Float32BufferAttribute(out[a], src.attributes[a].itemSize));
+    src.dispose();
+    node.geometry = g;
+    return removed;
+}
+
+/**
+ * Finds the ground plane and levels the model on it: ground -> y = 0, object above
+ * (+Y). Used on load, so models no longer appear upside down. Returns null (and
+ * leaves the model untouched) if the dominant plane holds less than minInlierShare
+ * of the sampled vertices, i.e. there is no clear ground.
+ */
+export function levelOnGround(obj, minInlierShare = 0) {
+    obj.updateMatrixWorld(true);
+    const pts = collectSample(obj);
+    if (pts.length < 100) return null;
+    const diag = new THREE.Box3().setFromPoints(pts).getSize(new THREE.Vector3()).length();
+    const threshold = INLIER_FRACTION * diag;
+
+    const { plane: rough, inliers } = ransacPlane(pts, threshold);
+    if (!rough || inliers / pts.length < minInlierShare) return null;
+    let plane = refinePlane(pts, rough, threshold);
+
+    // Ground roughness from the data (robust sigma = 1.4826 * MAD of inlier distances),
+    // then refit on the tight inliers only. The cut layer is based on this sigma, not on
+    // the scene size: a large ground patch made a size-based layer cut into the tyres.
+    const groundSigma = () => {
+        const d = pts.map(p => Math.abs(plane.distanceToPoint(p))).filter(x => x < threshold).sort((a, b) => a - b);
+        return 1.4826 * d[d.length >> 1];
+    };
+    let sigma = groundSigma();
+    plane = refinePlane(pts, plane, Math.max(3 * sigma, 1e-9));
+    sigma = groundSigma();
+
+    let above = 0, below = 0;
+    for (const p of pts) {
+        const d = plane.distanceToPoint(p);
+        if (d > threshold) above++; else if (d < -threshold) below++;
+    }
+    if (below > above) plane.negate();
+
+    const q = new THREE.Quaternion().setFromUnitVectors(plane.normal.clone(), new THREE.Vector3(0, 1, 0));
+    obj.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));
+    obj.updateMatrixWorld(true);
+    const groundPoint = plane.coplanarPoint(new THREE.Vector3()).applyQuaternion(q);
+    obj.position.y -= groundPoint.y;
+    obj.updateMatrixWorld(true);
+
+    return {
+        inlierShare: inliers / pts.length,
+        tiltDeg: THREE.MathUtils.radToDeg(plane.normal.angleTo(new THREE.Vector3(0, 1, 0))),
+        threshold,
+        sigma,
+        diag
+    };
+}
+
+/**
+ * Levels the model on the ground (see levelOnGround) and removes the ground layer.
+ * Returns stats for the console / UI, or null.
+ */
+export function cutGround() {
+    const obj = getCurrentModel();
+    if (!obj) return null;
+    const level = levelOnGround(obj);
+    if (!level) return null;
+
+    const cutY = CUT_SIGMAS * level.sigma;
+    let removed = 0;
+    obj.traverse(n => {
+        if (n.isMesh && n.geometry) {
+            removed += filterTriangles(n, (a, b, c) => Math.max(a.y, b.y, c.y) > cutY);
+        } else if (n.isPoints && n.geometry) {
+            removed += filterPoints(n, p => p.y > cutY);
+        }
+    });
+
+    const stats = { ...level, removed, cutHeight: cutY };
+    console.log("Ground cut:", stats);
+    return stats;
+}
+

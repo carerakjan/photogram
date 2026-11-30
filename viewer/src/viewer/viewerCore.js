@@ -46,6 +46,7 @@ import {
 } from "./core/measure";
 
 import { flattenModel } from "./core/flattenModel";
+import { cutGround } from "./core/groundCut";
 
 import {
     initTransformControls,
@@ -227,6 +228,12 @@ const viewerCore = {
     // -------------------------------------------------------------------
     // GEOMETRY OPERATIONS
     // -------------------------------------------------------------------
+    // Find the ground plane, level the model on it (y = 0) and remove the ground layer.
+    cutGround() {
+        pushState("ground-cut");
+        return cutGround();
+    },
+
     flatten() {
         pushState("flatten");
         flattenModel();

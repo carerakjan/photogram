@@ -7,6 +7,7 @@ import { getSceneState } from "./initScene";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
+import { levelOnGround } from "./groundCut";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 
 // ======================================================================
@@ -308,7 +309,20 @@ function cleanupCurrentModel() {
 
 function addModelToScene(model) {
     const { scene } = getSceneState();
-    autoOrientModelPCA(model);
+    // Level on the ground plane (object above it, ground at y = 0). PCA alone gives
+    // the plane axis but not its sign, so models often came in upside down.
+    // Fall back to PCA when there is no clear ground (< 15% of vertices on one plane).
+    const level = levelOnGround(model, 0.15);
+    if (level) {
+        console.log("Levelled on ground:", level);
+        // Re-centre horizontally; keep the ground at y = 0.
+        const c = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
+        model.position.x -= c.x;
+        model.position.z -= c.z;
+        model.updateMatrixWorld(true);
+    } else {
+        autoOrientModelPCA(model);
+    }
     scene.add(model);
 }
 
