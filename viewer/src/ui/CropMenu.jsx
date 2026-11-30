@@ -7,7 +7,8 @@ import {
     IconArrowBackUp,
     IconArrowsMove,
     IconResize,
-    IconLayersSubtract
+    IconLayersSubtract,
+    IconClick
 } from "@tabler/icons-react";
 
 import viewerCore from "../viewer/viewerCore";
@@ -68,6 +69,13 @@ export function CropMenu() {
                     onClick={() => viewerCore.groundCutStart()}
                 >
                     Cut Ground...
+                </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconClick size={16} />}
+                    onClick={() => viewerCore.selectStart()}
+                >
+                    Select &amp; Delete...
                 </Menu.Item>
 
                 <Divider />

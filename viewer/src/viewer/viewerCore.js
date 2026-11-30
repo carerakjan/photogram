@@ -53,6 +53,14 @@ import {
     clearGroundCutPreview
 } from "./core/groundCut";
 import { getSceneState } from "./core/initScene";
+import {
+    startSelection,
+    stopSelection,
+    setSelectionMode,
+    clearSelection,
+    deleteSelection,
+    isSelectionActive
+} from "./core/selection";
 
 import {
     initTransformControls,
@@ -128,6 +136,8 @@ const viewerCore = {
     // SCENE CLICK HANDLING
     // -------------------------------------------------------------------
     onCanvasClick(event) {
+        // Select & Delete handles its own pointer events.
+        if (isSelectionActive()) return;
         const point = raycastFromMouseEvent(event);
         if (!point) return;
 
@@ -259,6 +269,29 @@ const viewerCore = {
         const removed = applyGroundCut(cutY, scene);
         viewerEvents.emit("groundCut:close");
         return removed;
+    },
+
+    // Select & Delete: click a fragment or drag a box, preview in red, Delete removes.
+    selectStart() {
+        startSelection(info => viewerEvents.emit("select:update", info));
+        viewerEvents.emit("select:open");
+    },
+
+    selectMode(mode) {
+        setSelectionMode(mode);
+    },
+
+    selectClear() {
+        clearSelection();
+    },
+
+    selectDelete() {
+        return deleteSelection(() => pushState("delete-selection"));
+    },
+
+    selectDone() {
+        stopSelection();
+        viewerEvents.emit("select:close");
     },
 
     // Keeps the levelling (useful on its own), removes only the preview.
