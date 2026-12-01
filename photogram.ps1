@@ -44,6 +44,9 @@ param(
     [int]$MinNumMatches = 15,
     [ValidateSet('incremental', 'global')]
     [string]$Mapper = 'incremental',   # global = global SfM (rotation averaging, all poses at once)
+    [switch]$PairFilter,                # drop long-range pairs that disagree with neighbour-pair orientations (needs Node.js)
+    [int]$PairFilterMaxDeg = 30,
+    [switch]$LoopClosure,               # second pass: match orbit-to-orbit pairs found from first-pass poses, filter, re-map
     [switch]$NoAlignUp,                 # keep COLMAP's arbitrary orientation (default: up = +Y from camera orientation)
     [int]$DenseResLevel = 1,
     [int]$RefineResLevel = 2,
@@ -97,7 +100,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
         exit $LASTEXITCODE
     }
     $envs = @("USE_GPU=$([int]$UseGpu)", "CAMERA_MODEL=$CameraModel", "MAX_IMAGE_SIZE=$MaxImageSize",
-              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))", "TWO_VIEW_MIN_INLIERS=$TwoViewMinInliers","MIN_NUM_MATCHES=$MinNumMatches", "MAPPER=$Mapper","DENSE_RES_LEVEL=$DenseResLevel",
+              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))", "TWO_VIEW_MIN_INLIERS=$TwoViewMinInliers","MIN_NUM_MATCHES=$MinNumMatches", "MAPPER=$Mapper", "PAIR_FILTER=$([int][bool]$PairFilter)", "PAIR_FILTER_MAX_DEG=$PairFilterMaxDeg", "LOOP_CLOSURE=$([int][bool]$LoopClosure)","DENSE_RES_LEVEL=$DenseResLevel",
               "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
               "OPENMVS_FROM=$OpenMvsFrom", "MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
               "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
@@ -220,7 +223,8 @@ function Step-Colmap {
     if ($UseGpu -and $mapperHelp -match 'Mapper\.ba_use_gpu') { $baGpu = @('--Mapper.ba_use_gpu', '1') }
     $g = [string][int]$UseGpu
 
-    foreach ($p in @('database.db', 'database.db-shm', 'database.db-wal', 'sparse', 'sparse_up', 'dense')) {
+    foreach ($p in @('database.db', 'database.db-shm', 'database.db-wal', 'sparse', 'sparse_up', 'dense',
+                     'pair_filter', 'pair_filter.json', 'qa_colmap.json', 'loop_pairs.txt')) {
         $full = Join-Path $ws $p
         if (Test-Path $full) { Remove-Item -Recurse -Force $full }
     }
@@ -236,26 +240,79 @@ function Step-Colmap {
     Invoke-Colmap @('sequential_matcher', '--database_path', '/data/workspace/database.db',
         '--SequentialMatching.overlap', "$SeqOverlap",
         '--SequentialMatching.quadratic_overlap', "$([int](-not $NoQuadraticOverlap))",
-        '--TwoViewGeometry.min_num_inliers', "$TwoViewMinInliers", "--$fm.use_gpu", $g)
+        '--TwoViewGeometry.min_num_inliers', "$TwoViewMinInliers",
+        '--TwoViewGeometry.compute_relative_pose', "$([int]($PairFilter -or $LoopClosure))", "--$fm.use_gpu", $g)
 
-    if ($Mapper -eq 'global') {
-        Banner '[3/4] global_mapper'
-        Invoke-Colmap @('global_mapper', '--database_path', '/data/workspace/database.db',
-            '--image_path', '/data/input/images', '--output_path', '/data/workspace/sparse',
-            '--GlobalMapper.min_num_matches', "$MinNumMatches",
-            '--GlobalMapper.gp_use_gpu', $g, '--GlobalMapper.ba_ceres_use_gpu', $g)
-    } else {
-        Banner '[3/4] mapper'
-        Invoke-Colmap (@('mapper', '--database_path', '/data/workspace/database.db',
-            '--image_path', '/data/input/images', '--output_path', '/data/workspace/sparse',
-            '--Mapper.min_num_matches', "$MinNumMatches") + $baGpu)
+    $hasNode = [bool](Get-Command node -ErrorAction SilentlyContinue)
+    $qaDir = Join-Path $PSScriptRoot 'scripts\qa'
+    function Invoke-NodeQa([string[]]$NodeArgs) {
+        $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try {
+            & node --no-warnings @NodeArgs
+            if ($LASTEXITCODE -ne 0) { throw "node $($NodeArgs[0]) failed" }
+        } finally { $ErrorActionPreference = $prevEap }
+    }
+    # Long-range pairs must agree with orientations averaged over neighbour pairs only;
+    # symmetric look-alikes (front/rear) disagree by ~90-180 deg and are removed.
+    function Invoke-PairFilter {
+        if (-not $hasNode) { Write-Host '[!] Node.js not found: pair filter skipped'; return }
+        $pfJs = Join-Path $qaDir 'pair_filter.js'
+        $pf = Join-Path $ws 'pair_filter'
+        New-Item -ItemType Directory -Force -Path (Join-Path $pf 'rot') | Out-Null
+        Invoke-NodeQa @($pfJs, 'strip', (Join-Path $ws 'database.db'), (Join-Path $pf 'short.db'), "$SeqOverlap")
+        Invoke-Colmap -NoGpu @('rotation_averager', '--database_path', '/data/workspace/pair_filter/short.db',
+            '--output_path', '/data/workspace/pair_filter/rot')
+        Invoke-NodeQa @($pfJs, 'apply', (Join-Path $ws 'database.db'), (Join-Path $pf 'rot'), "$SeqOverlap", "$PairFilterMaxDeg")
+        Remove-Item -Recurse -Force $pf
+    }
+    function Invoke-Mapper([string]$Label) {
+        $sp = Join-Path $ws 'sparse'
+        if (Test-Path $sp) { Remove-Item -Recurse -Force $sp }
+        New-Item -ItemType Directory -Force -Path $sp | Out-Null
+        if ($Mapper -eq 'global') {
+            Banner "$Label global_mapper"
+            Invoke-Colmap @('global_mapper', '--database_path', '/data/workspace/database.db',
+                '--image_path', '/data/input/images', '--output_path', '/data/workspace/sparse',
+                '--GlobalMapper.min_num_matches', "$MinNumMatches",
+                '--GlobalMapper.gp_use_gpu', $g, '--GlobalMapper.ba_ceres_use_gpu', $g) | Out-Host
+        } else {
+            Banner "$Label mapper"
+            Invoke-Colmap (@('mapper', '--database_path', '/data/workspace/database.db',
+                '--image_path', '/data/input/images', '--output_path', '/data/workspace/sparse',
+                '--Mapper.min_num_matches', "$MinNumMatches") + $baGpu) | Out-Host
+        }
+        $b = Get-ChildItem -Path $sp -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName 'images.bin') } |
+            Sort-Object { (Get-Item (Join-Path $_.FullName 'images.bin')).Length } -Descending |
+            Select-Object -First 1
+        if (-not $b) { throw 'COLMAP did not produce any sparse model. Try -SeqOverlap 30 or -MinNumMatches 8.' }
+        return $b
     }
 
-    $best = Get-ChildItem -Path (Join-Path $ws 'sparse') -Directory |
-        Where-Object { Test-Path (Join-Path $_.FullName 'images.bin') } |
-        Sort-Object { (Get-Item (Join-Path $_.FullName 'images.bin')).Length } -Descending |
-        Select-Object -First 1
-    if (-not $best) { throw 'COLMAP did not produce any sparse model. Try -SeqOverlap 30 or -MinNumMatches 8.' }
+    if ($PairFilter) {
+        Banner '[2b] Long-range pair filter'
+        Invoke-PairFilter
+    }
+
+    $best = Invoke-Mapper '[3/4]'
+
+    # Loop closure from first-pass poses: frames from different orbits taken from a similar
+    # place and direction -> match -> rotation filter -> mapper again.
+    if ($LoopClosure) {
+        if ($hasNode) {
+            Banner '[3c] Loop closure: candidates from first-pass poses'
+            $pairsFile = Join-Path $ws 'loop_pairs.txt'
+            Invoke-NodeQa @((Join-Path $qaDir 'loop_candidates.js'), $best.FullName, $pairsFile, "$SeqOverlap")
+            if ((Test-Path $pairsFile) -and (Get-Item $pairsFile).Length -gt 1) {
+                Invoke-Colmap @('matches_importer', '--database_path', '/data/workspace/database.db',
+                    '--match_list_path', '/data/workspace/loop_pairs.txt', '--match_type', 'pairs',
+                    '--TwoViewGeometry.min_num_inliers', "$TwoViewMinInliers",
+                    '--TwoViewGeometry.compute_relative_pose', '1', "--$fm.use_gpu", $g)
+                Invoke-PairFilter
+                $best = Invoke-Mapper '[3c] second pass:'
+            } else { Write-Host '[i] No loop candidates (orbits do not overlap); keeping the first pass.' }
+        } else { Write-Host '[!] Node.js not found: loop closure skipped' }
+    }
     Write-Host "[OK] Using sparse model: workspace\sparse\$($best.Name)"
 
     # Orientation: up = +Y. model_orientation_aligner (IMAGE-ORIENTATION) puts the vertical,

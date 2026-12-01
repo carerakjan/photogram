@@ -191,7 +191,8 @@ if (models.length > 1 && models[1].images.length >= 0.1 * cams.length) warnings.
 if (posJumps.length) warnings.push(`${posJumps.length} position jump(s)`);
 if (rotJumps.length) warnings.push(`${rotJumps.length} orientation jump(s) (possible flipped segment)`);
 if (upTiltDeg > 15) warnings.push(`mean camera up is ${upTiltDeg.toFixed(0)} deg off +Y`);
-if (loop && loop.verified && !loop.fused) warnings.push('no long-range pair fused: no loop closure, orbits may drift apart');
+if (loop && !loop.verified) warnings.push('no long-range pairs at all: no loop closure, orbits may drift apart');
+else if (loop && !loop.fused) warnings.push('no long-range pair fused: no loop closure, orbits may drift apart');
 
 const report = {
   workspace: WS, finalModel: path.relative(WS, finalDir),
