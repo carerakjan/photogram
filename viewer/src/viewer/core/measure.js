@@ -236,9 +236,14 @@ function clearMeasureBox() {
     clearActiveTool();
 }
 
+// The box's own edge lengths (geometry x world scale), so a rotated box reports its
+// L/W/H rather than the larger axis-aligned box around it.
 function getBoxWorldSize(mesh) {
-    const bb = new THREE.Box3().setFromObject(mesh);
-    return bb.getSize(new THREE.Vector3());
+    const p = mesh.geometry.parameters;
+    const s = new THREE.Vector3();
+    mesh.updateMatrixWorld(true);
+    mesh.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
+    return new THREE.Vector3(p.width * Math.abs(s.x), p.height * Math.abs(s.y), p.depth * Math.abs(s.z));
 }
 
 export function getMeasureBoxControls() {
