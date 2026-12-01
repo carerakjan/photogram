@@ -20,10 +20,12 @@ set -euo pipefail
 #                           Симетричні об'єкти (перед/зад авто з однаковим номером)
 #                           дають хибні пари, і частина траєкторії «перевертається»
 #    TWO_VIEW_MIN_INLIERS=15  мінімум інлаєрів, щоб пара кадрів вважалась справжньою.
-#                           Більше (напр. 100) відсіює хибні далекі пари (на авто: 45-85
-#                           інлаєрів проти 96-251 у справжніх), лишаючи замикання петлі
+#                           На авто 100 відсіяв і слабкі справжні пари: модель розпалась
+#                           на 3 частини. Підбирати під об'єкт не варто
 #    MIN_NUM_MATCHES=15     мінімум матчів для пари в mapper
-#    ALIGN_UP=1             повернути модель так, щоб «верх» (за орієнтацією кадрів)
+#    MAPPER=incremental     incremental (класичний) | global (GLOMAP-підхід: усі пози
+#                           разом через усереднення поворотів; краще зводить кола зйомки)
+#    ALIGN_UP=1            повернути модель так, щоб «верх» (за орієнтацією кадрів)
 #                           був +Y; лише поворот, на розміри не впливає. 0 = як є
 ############################################################
 
@@ -34,6 +36,7 @@ SINGLE_CAMERA="${SINGLE_CAMERA:-1}"
 MAX_IMAGE_SIZE="${MAX_IMAGE_SIZE:-4096}"
 SEQ_OVERLAP="${SEQ_OVERLAP:-15}"
 ALIGN_UP="${ALIGN_UP:-1}"
+MAPPER="${MAPPER:-incremental}"
 QUADRATIC_OVERLAP="${QUADRATIC_OVERLAP:-1}"
 TWO_VIEW_MIN_INLIERS="${TWO_VIEW_MIN_INLIERS:-15}"
 MIN_NUM_MATCHES="${MIN_NUM_MATCHES:-15}"
@@ -123,14 +126,29 @@ colmap_run sequential_matcher \
 ############################################################
 # 3. MAPPER
 ############################################################
-banner "[3/4] mapper"
-colmap_run mapper \
-    --database_path /data/workspace/database.db \
-    --image_path /data/input/images \
-    --output_path /data/workspace/sparse \
-    --Mapper.num_threads "$NUM_THREADS" \
-    --Mapper.min_num_matches "$MIN_NUM_MATCHES" \
-    "${BA_GPU_ARGS[@]}"
+if [ "$MAPPER" = "global" ]; then
+    banner "[3/4] global_mapper"
+    colmap_run global_mapper \
+        --database_path /data/workspace/database.db \
+        --image_path /data/input/images \
+        --output_path /data/workspace/sparse \
+        --GlobalMapper.num_threads "$NUM_THREADS" \
+        --GlobalMapper.min_num_matches "$MIN_NUM_MATCHES" \
+        --GlobalMapper.gp_use_gpu "$USE_GPU" \
+        --GlobalMapper.ba_ceres_use_gpu "$USE_GPU"
+elif [ "$MAPPER" = "incremental" ]; then
+    banner "[3/4] mapper"
+    colmap_run mapper \
+        --database_path /data/workspace/database.db \
+        --image_path /data/input/images \
+        --output_path /data/workspace/sparse \
+        --Mapper.num_threads "$NUM_THREADS" \
+        --Mapper.min_num_matches "$MIN_NUM_MATCHES" \
+        "${BA_GPU_ARGS[@]}"
+else
+    echo "[!] Unknown MAPPER=$MAPPER (use incremental or global)"
+    exit 1
+fi
 
 ############################################################
 # Вибір найбільшої моделі (за кількістю зареєстрованих кадрів;
@@ -192,6 +210,13 @@ colmap_run image_undistorter \
 
 # Короткий звіт про модель
 docker_run "$COLMAP_IMAGE" colmap model_analyzer --path /data/workspace/dense/sparse || true
+
+# QA траєкторії (стрибки, перевороти, «верх», замикання петлі) -> workspace/qa_colmap.json
+if command -v node >/dev/null 2>&1; then
+    node --no-warnings "$PROJECT_ROOT/scripts/qa/colmap_qa.js" "$WS" "$SEQ_OVERLAP" || true
+else
+    echo "[i] Node.js not found: trajectory QA skipped (scripts/qa/colmap_qa.js)"
+fi
 
 echo ""
 banner "✅ COLMAP COMPLETE"
