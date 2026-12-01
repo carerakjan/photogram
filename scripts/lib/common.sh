@@ -97,3 +97,71 @@ banner() {
     echo "  $*"
     echo "==============================================="
 }
+
+############################################################
+# Історія прогонів: результат кожного кроку копіюється в workspace/runs/,
+# щоб A/B не залежало від ручного копіювання. SAVE_RUN=0 вимикає,
+# RUN_TAG=kuga додає мітку об'єкта в назву.
+#   runs/<yyyymmdd-HHMM>_colmap_<прапорці>[_tag]/  sparse, dense/sparse, database.db, QA, params.txt
+#   .../openmvs[_HHMM]/                             model.obj/mtl/jpg, mesh_clean.ply, логи, params.txt
+# OpenMVS кладеться в папку того прогону COLMAP, з якого зібраний (workspace/last_run.txt).
+############################################################
+SAVE_RUN="${SAVE_RUN:-1}"
+RUN_TAG="${RUN_TAG:-}"
+
+write_run_params() {  # $1 = dest, $2 = step
+    local commit dirty=""
+    commit="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    if [ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+        dirty=" (uncommitted changes)"
+    fi
+    {
+        echo "step:     $2"
+        echo "date:     $(date '+%Y-%m-%d %H:%M:%S')"
+        echo "commit:   $commit$dirty"
+        # Лише параметри цього кроку: для openmvs параметри COLMAP лежать у батьківській папці
+        [ "$2" = "colmap" ] && echo "colmap:   image=$COLMAP_IMAGE gpu=$USE_GPU camera=${CAMERA_MODEL:-} max_image_size=${MAX_IMAGE_SIZE:-} seq_overlap=${SEQ_OVERLAP:-} quadratic_overlap=${QUADRATIC_OVERLAP:-} two_view_min_inliers=${TWO_VIEW_MIN_INLIERS:-} min_num_matches=${MIN_NUM_MATCHES:-} mapper=${MAPPER:-} pair_filter=${PAIR_FILTER:-} pair_filter_max_deg=${PAIR_FILTER_MAX_DEG:-} loop_closure=${LOOP_CLOSURE:-} align_up=${ALIGN_UP:-}"
+        [ "$2" = "openmvs" ] && echo "openmvs:  image=${OPENMVS_IMAGE:-} from=${OPENMVS_FROM:-} dense_res=${DENSE_RES_LEVEL:-} refine_res=${REFINE_RES_LEVEL:-} max_face_area=${MAX_FACE_AREA:-} skip_refine=${SKIP_REFINE:-} min_point_dist=${MESH_MIN_POINT_DIST:-} free_space=${MESH_FREE_SPACE:-} cleanup=${MESH_CLEANUP:-} clean_min_ratio=${CLEAN_MIN_RATIO:-}"
+        true  # останній [ ] && ... не має повертати 1 під set -e
+    } > "$1/params.txt"
+}
+
+save_colmap_run() {
+    [ "$SAVE_RUN" = "1" ] || return 0
+    local ws="$PROJECT_ROOT/workspace" tags="colmap_${MAPPER:-incremental}" name dest f
+    [ "${QUADRATIC_OVERLAP:-1}" = "0" ] && tags="${tags}_noquad"
+    [ "${PAIR_FILTER:-0}" = "1" ] && tags="${tags}_pf"
+    [ "${LOOP_CLOSURE:-0}" = "1" ] && tags="${tags}_loop"
+    [ "${TWO_VIEW_MIN_INLIERS:-15}" != "15" ] && tags="${tags}_inl${TWO_VIEW_MIN_INLIERS}"
+    [ "${ALIGN_UP:-1}" = "0" ] && tags="${tags}_noup"
+    [ -n "$RUN_TAG" ] && tags="${tags}_$(printf "%s" "$RUN_TAG" | tr -c 'A-Za-z0-9_-' '_')"
+    name="$(date '+%Y%m%d-%H%M')_$tags"
+    dest="$ws/runs/$name"
+    mkdir -p "$dest/dense"
+    cp -r "$ws/sparse" "$dest/"
+    cp -r "$ws/dense/sparse" "$dest/dense/"
+    for f in database.db qa_colmap.json pair_filter.json loop_pairs.txt; do
+        [ -f "$ws/$f" ] && cp "$ws/$f" "$dest/"
+    done
+    write_run_params "$dest" colmap
+    echo "$name" > "$ws/last_run.txt"
+    echo "[✓] Run saved: workspace/runs/$name"
+}
+
+save_openmvs_run() {
+    [ "$SAVE_RUN" = "1" ] || return 0
+    local ws="$PROJECT_ROOT/workspace" name="" dest
+    [ -f "$ws/last_run.txt" ] && name="$(head -n1 "$ws/last_run.txt" | tr -d '\r\n ')"
+    if [ -n "$name" ] && [ -d "$ws/runs/$name" ]; then
+        dest="$ws/runs/$name/openmvs"
+        [ -e "$dest" ] && dest="$ws/runs/$name/openmvs_$(date '+%H%M')"
+    else
+        dest="$ws/runs/$(date '+%Y%m%d-%H%M')_openmvs${RUN_TAG:+_$(printf "%s" "$RUN_TAG" | tr -c 'A-Za-z0-9_-' '_')}"
+    fi
+    mkdir -p "$dest"
+    cp -r "$ws/output" "$dest/"
+    [ -f "$ws/mvs/mesh_clean.ply" ] && cp "$ws/mvs/mesh_clean.ply" "$dest/"
+    cp "$ws"/mvs/*.log "$dest/" 2>/dev/null || true
+    write_run_params "$dest" openmvs
+    echo "[✓] Run saved: ${dest#$PROJECT_ROOT/}"
+}

@@ -130,4 +130,5 @@ docker_run "${DOCKER_GPU_ARGS[@]}" -v "$DOCKER_REPO_ROOT/scripts:/scripts:ro" "$
         --export-type obj
 "
 
+save_openmvs_run
 banner "✅ OpenMVS DONE: workspace/output/model.obj"

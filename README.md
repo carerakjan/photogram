@@ -143,6 +143,8 @@ bash scripts/4_run_openmvs.sh
 | `PAIR_FILTER` | `-PairFilter` | `0` | перевіряє далекі пари проти орієнтацій, усереднених лише за сусідніми кадрами, і видаляє хибні (симетрія перед/зад). Потрібен Node.js |
 | `PAIR_FILTER_MAX_DEG` | `-PairFilterMaxDeg` | `30` | допуск розбіжності повороту для далекої пари, градуси |
 | `LOOP_CLOSURE` | `-LoopClosure` | `0` | другий прохід: пари між колами зйомки, знайдені за позами першого проходу, матчаться, фільтруються (як `PAIR_FILTER`), і mapper запускається ще раз. Краще з `-NoQuadraticOverlap`. Потрібен Node.js |
+| `SAVE_RUN` | `-NoSaveRun` | `1` | копіювати результат кожного кроку в `workspace/runs/<дата-час>_colmap_<прапорці>/` (OpenMVS у підпапку `openmvs/` того прогону COLMAP), з `params.txt` і QA; ~0,6 GB на COLMAP, ~0,3 GB на OpenMVS |
+| `RUN_TAG` | `-RunTag` | — | мітка в назві папки прогону, напр. назва об'єкта (`kuga`, `boat1`) |
 | `MAPPER` | `-Mapper` | `incremental` | `global` = глобальний SfM (усереднення поворотів, усі пози разом), має краще зводити кола зйомки |
 | `MIN_NUM_MATCHES` | `-MinNumMatches` | `15` | мінімум матчів для пари в mapper |
 | `ALIGN_UP` | `-NoAlignUp` | `1` | повернути модель «верхом» на +Y за орієнтацією кадрів (`model_orientation_aligner` + поворот); лише поворот, розміри не змінюються |

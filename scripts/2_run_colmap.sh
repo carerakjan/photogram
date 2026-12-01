@@ -108,7 +108,7 @@ if [ "$USE_GPU" = "1" ]; then
 fi
 
 banner "Cleaning previous COLMAP results"
-rm -rf "$WS/database.db" "$WS/database.db-shm" "$WS/database.db-wal" "$WS/sparse" "$WS/sparse_up" "$WS/dense" "$WS/pair_filter" "$WS/pair_filter.json" "$WS/qa_colmap.json" "$WS/loop_pairs.txt"
+rm -rf "$WS/database.db" "$WS/database.db-shm" "$WS/database.db-wal" "$WS/sparse" "$WS/sparse_up" "$WS/dense" "$WS/pair_filter" "$WS/pair_filter.json" "$WS/qa_colmap.json" "$WS/loop_pairs.txt" "$WS/last_run.txt"
 mkdir -p "$WS/sparse"
 
 ############################################################
@@ -293,6 +293,8 @@ if command -v node >/dev/null 2>&1; then
 else
     echo "[i] Node.js not found: trajectory QA skipped (scripts/qa/colmap_qa.js)"
 fi
+
+save_colmap_run
 
 echo ""
 banner "✅ COLMAP COMPLETE"

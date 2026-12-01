@@ -58,6 +58,8 @@ param(
     [switch]$MeshFreeSpace,             # ReconstructMesh --free-space-support: weakly supported surfaces (glossy roof) don't cave in
     [switch]$NoMeshCleanup,             # keep floating fragments (baseline for A/B)
     [double]$CleanMinRatio = 1.0,       # keep components with >= ratio * faces of the largest (1.0 = largest only)
+    [switch]$NoSaveRun,                 # do not copy the result to workspace\runs\ (A/B history)
+    [string]$RunTag = $env:RUN_TAG,     # label in the run folder name, e.g. object name (kuga, boat1)
 
     [string]$ColmapImage = $(if ($env:COLMAP_IMAGE) { $env:COLMAP_IMAGE } else { 'colmap/colmap:latest' }),
     [string]$OpenMvsImage = $(if ($env:OPENMVS_IMAGE) { $env:OPENMVS_IMAGE } else { '' }),  # default: openmvs:cuda, or openmvs:stable with -Cpu
@@ -65,6 +67,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ScriptLine = $MyInvocation.Line
 $RepoRoot = $PSScriptRoot
 if ($ProjectDir) {
     New-Item -ItemType Directory -Force -Path $ProjectDir | Out-Null
@@ -100,7 +103,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
         exit $LASTEXITCODE
     }
     $envs = @("USE_GPU=$([int]$UseGpu)", "CAMERA_MODEL=$CameraModel", "MAX_IMAGE_SIZE=$MaxImageSize",
-              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))", "TWO_VIEW_MIN_INLIERS=$TwoViewMinInliers","MIN_NUM_MATCHES=$MinNumMatches", "MAPPER=$Mapper", "PAIR_FILTER=$([int][bool]$PairFilter)", "PAIR_FILTER_MAX_DEG=$PairFilterMaxDeg", "LOOP_CLOSURE=$([int][bool]$LoopClosure)","DENSE_RES_LEVEL=$DenseResLevel",
+              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))", "TWO_VIEW_MIN_INLIERS=$TwoViewMinInliers","MIN_NUM_MATCHES=$MinNumMatches", "MAPPER=$Mapper", "PAIR_FILTER=$([int][bool]$PairFilter)", "PAIR_FILTER_MAX_DEG=$PairFilterMaxDeg", "LOOP_CLOSURE=$([int][bool]$LoopClosure)", "SAVE_RUN=$([int](-not $NoSaveRun))", "RUN_TAG=$RunTag", "DENSE_RES_LEVEL=$DenseResLevel",
               "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
               "OPENMVS_FROM=$OpenMvsFrom", "MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
               "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
@@ -224,7 +227,7 @@ function Step-Colmap {
     $g = [string][int]$UseGpu
 
     foreach ($p in @('database.db', 'database.db-shm', 'database.db-wal', 'sparse', 'sparse_up', 'dense',
-                     'pair_filter', 'pair_filter.json', 'qa_colmap.json', 'loop_pairs.txt')) {
+                     'pair_filter', 'pair_filter.json', 'qa_colmap.json', 'loop_pairs.txt', 'last_run.txt')) {
         $full = Join-Path $ws $p
         if (Test-Path $full) { Remove-Item -Recurse -Force $full }
     }
@@ -346,7 +349,85 @@ function Step-Colmap {
         try { & node --no-warnings (Join-Path $PSScriptRoot 'scripts\qa\colmap_qa.js') $ws "$SeqOverlap" }
         finally { $ErrorActionPreference = $prevEap }
     } else { Write-Host '[i] Node.js not found: trajectory QA skipped (scripts\qa\colmap_qa.js)' }
+    Save-ColmapRun
     Banner 'COLMAP done: workspace\dense (images + sparse)'
+}
+
+# ---------------------------------------------------------------------------
+# Run history: every COLMAP / OpenMVS result is copied to workspace\runs\ so A/B
+# comparisons don't depend on someone remembering to copy it.
+#   runs\<yyyyMMdd-HHmm>_colmap_<flags>[_tag]\   sparse, dense\sparse, database.db, QA, params.txt
+#   ...\openmvs[_HHmm]\                           model.obj/mtl/jpg, mesh_clean.ply, logs, params.txt
+# OpenMVS goes into the folder of the COLMAP run it was built from (workspace\last_run.txt).
+# ---------------------------------------------------------------------------
+function Write-RunParams([string]$Dest, [string]$Step) {
+    $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $commit = (& git -C $RepoRoot rev-parse --short HEAD 2>$null) } finally { $ErrorActionPreference = $prevEap }
+    $dirty = ''
+    $ErrorActionPreference = 'Continue'
+    try { if (& git -C $RepoRoot status --porcelain --untracked-files=no 2>$null) { $dirty = ' (uncommitted changes)' } }
+    finally { $ErrorActionPreference = $prevEap }
+    $lines = @(
+        "step:     $Step",
+        "date:     $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
+        "command:  $ScriptLine",
+        "commit:   $commit$dirty"
+    )
+    # Only this step's parameters: for openmvs the COLMAP ones are in the parent run folder.
+    if ($Step -eq 'colmap') { $lines += @(
+        "colmap:   image=$ColmapImage gpu=$UseGpu camera=$CameraModel max_image_size=$MaxImageSize seq_overlap=$SeqOverlap quadratic_overlap=$([int](-not $NoQuadraticOverlap)) two_view_min_inliers=$TwoViewMinInliers min_num_matches=$MinNumMatches mapper=$Mapper pair_filter=$([int][bool]$PairFilter) pair_filter_max_deg=$PairFilterMaxDeg loop_closure=$([int][bool]$LoopClosure) align_up=$([int](-not $NoAlignUp))") }
+    else { $lines += @(
+        "openmvs:  image=$OpenMvsImage from=$OpenMvsFrom dense_res=$DenseResLevel refine_res=$RefineResLevel max_face_area=$MaxFaceArea skip_refine=$([int][bool]$SkipRefine) min_point_dist=$MeshMinPointDistStr free_space=$([int][bool]$MeshFreeSpace) cleanup=$([int](-not $NoMeshCleanup)) clean_min_ratio=$CleanRatioStr") }
+    Set-Content -Path (Join-Path $Dest 'params.txt') -Value $lines -Encoding utf8
+}
+
+function Save-ColmapRun {
+    if ($NoSaveRun) { return }
+    $ws = Join-Path $Root 'workspace'
+    $tags = @('colmap', $Mapper)
+    if ($NoQuadraticOverlap) { $tags += 'noquad' }
+    if ($PairFilter) { $tags += 'pf' }
+    if ($LoopClosure) { $tags += 'loop' }
+    if ($TwoViewMinInliers -ne 15) { $tags += "inl$TwoViewMinInliers" }
+    if ($NoAlignUp) { $tags += 'noup' }
+    if ($RunTag) { $tags += ($RunTag -replace '[^\w\-]', '_') }
+    $name = "$(Get-Date -Format 'yyyyMMdd-HHmm')_$($tags -join '_')"
+    $dest = Join-Path $ws "runs\$name"
+    New-Item -ItemType Directory -Force -Path (Join-Path $dest 'dense') | Out-Null
+    Copy-Item -Recurse (Join-Path $ws 'sparse') $dest
+    Copy-Item -Recurse (Join-Path $ws 'dense\sparse') (Join-Path $dest 'dense')
+    foreach ($f in @('database.db', 'qa_colmap.json', 'pair_filter.json', 'loop_pairs.txt')) {
+        $src = Join-Path $ws $f
+        if (Test-Path $src) { Copy-Item $src $dest }
+    }
+    Write-RunParams $dest 'colmap'
+    Set-Content -Path (Join-Path $ws 'last_run.txt') -Value $name -Encoding ascii
+    Write-Host "[OK] Run saved: workspace\runs\$name"
+}
+
+function Save-OpenMvsRun {
+    if ($NoSaveRun) { return }
+    $ws = Join-Path $Root 'workspace'
+    $last = Join-Path $ws 'last_run.txt'
+    $base = $null
+    if (Test-Path $last) {
+        $n = (Get-Content $last -TotalCount 1).Trim()
+        if ($n -and (Test-Path (Join-Path $ws "runs\$n"))) { $base = Join-Path $ws "runs\$n" }
+    }
+    if ($base) {
+        $dest = Join-Path $base 'openmvs'
+        if (Test-Path $dest) { $dest = Join-Path $base "openmvs_$(Get-Date -Format 'HHmm')" }
+    } else {
+        $tag = if ($RunTag) { '_' + ($RunTag -replace '[^\w\-]', '_') } else { '' }
+        $dest = Join-Path $ws "runs\$(Get-Date -Format 'yyyyMMdd-HHmm')_openmvs$tag"
+    }
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    Copy-Item -Recurse (Join-Path $ws 'output') $dest
+    $clean = Join-Path $ws 'mvs\mesh_clean.ply'
+    if (Test-Path $clean) { Copy-Item $clean $dest }
+    Get-ChildItem (Join-Path $ws 'mvs') -Filter '*.log' -ErrorAction SilentlyContinue | Copy-Item -Destination $dest
+    Write-RunParams $dest 'openmvs'
+    Write-Host "[OK] Run saved: $($dest.Substring($Root.Length + 1))"
 }
 
 function Step-Txt {
@@ -409,6 +490,7 @@ function Step-OpenMvs {
     Banner '[6/6] TextureMesh'
     Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/TextureMesh", '--input-file', $texIn, '--mesh-file', $texMesh,
         '--output-file', '/data/workspace/output/model.obj', '--working-folder', $mvs, '--export-type', 'obj')
+    Save-OpenMvsRun
     Banner 'OpenMVS done: workspace\output\model.obj'
 }
 
