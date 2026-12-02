@@ -42,7 +42,16 @@ import {
   startMeasureBox,
   cancelMeasureBox,
   setMeasureBoxMode,
-  getMeasureBoxSizeMM
+  getMeasureBoxSizeMM,
+  viewAlongMeasureBox,
+  restorePerspectiveView,
+  alignModelToMeasureBox,
+  beginFineAlign,
+  setFineAlign,
+  refitMeasureBox,
+  endFineAlign,
+  setMeasureBoxGizmoVisible,
+  isMeasureBoxGizmoVisible
 } from "./core/measure";
 
 import { flattenModel } from "./core/flattenModel";
@@ -203,6 +212,47 @@ const viewerCore = {
 
     getMeasureBoxSizeMM() {
         return getMeasureBoxSizeMM();
+    },
+
+    toggleMeasureBoxGizmo() {
+        setMeasureBoxGizmoVisible(!isMeasureBoxGizmoVisible());
+        return isMeasureBoxGizmoVisible();
+    },
+
+    viewAlongMeasureBox(view) {
+        if (view === "persp") restorePerspectiveView();
+        else viewAlongMeasureBox(view);
+    },
+
+    alignModelToMeasureBox() {
+        pushState("align-to-box");
+        alignModelToMeasureBox();
+    },
+
+    // Align panel: box parallel to the axes, then roll/pitch/yaw sliders (event "align:open").
+    alignStart() {
+        pushState("fine-align");
+        if (!beginFineAlign()) return;
+        viewerEvents.emit("align:open");
+    },
+
+    alignSet(roll, pitch, yaw) {
+        setFineAlign(roll, pitch, yaw);
+    },
+
+    alignFitBox() {
+        refitMeasureBox();
+    },
+
+    alignApply() {
+        refitMeasureBox();
+        endFineAlign(true);
+        viewerEvents.emit("align:close");
+    },
+
+    alignCancel() {
+        endFineAlign(false);
+        viewerEvents.emit("align:close");
     },
 
     // -------------------------------------------------------------------

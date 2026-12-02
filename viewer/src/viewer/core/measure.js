@@ -136,9 +136,13 @@ export function startMeasureBox() {
     });
 
     scene.add(boxControls);
+    // Handles hidden by default: the box is already fitted, a stray drag would change its size.
+    // Move/Rotate/Scale Box or Show/Hide Gizmo bring them back.
+    setMeasureBoxGizmoVisible(false);
 }
 
 export function cancelMeasureBox() {
+    restorePerspectiveView();
     clearMeasureBox();
 }
 
@@ -148,6 +152,170 @@ export function setMeasureBoxMode(mode) {
 
     boxControls.setMode(mode);
     setActiveMode(mode);
+    setMeasureBoxGizmoVisible(true); // choosing Move/Rotate/Scale means the operator wants the handles
+}
+
+/** Show/hide the box handles. Hidden = they can't be grabbed by accident (box size stays). */
+export function setMeasureBoxGizmoVisible(visible) {
+    if (!boxControls) return;
+    boxControls.visible = visible;
+    boxControls.enabled = visible;
+}
+
+export function isMeasureBoxGizmoVisible() {
+    return !!boxControls && boxControls.visible;
+}
+
+/**
+ * Point the camera straight at a face of the measure box (in the box's own axes, not the
+ * scene's), so the operator sees whether that face touches the object.
+ * view: "top" | "side" (along the shorter horizontal edge) | "front" (along the longer one).
+ */
+export function viewAlongMeasureBox(view) {
+    if (!box) return;
+    const { camera } = getSceneState();
+    const controls = getControls();
+    box.updateMatrixWorld(true);
+    const center = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+    box.matrixWorld.decompose(center, q, s);
+    const size = getBoxWorldSize(box);
+    const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const ay = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const az = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    const lengthAxis = size.x >= size.z ? ax : az;   // along the object's length
+    const widthAxis = size.x >= size.z ? az : ax;
+
+    let dir, up;
+    if (view === "top") { dir = ay; up = lengthAxis.clone().negate(); }
+    else if (view === "front") { dir = lengthAxis; up = ay; }
+    else { dir = widthAxis; up = ay; }               // side
+
+    // Near-orthographic view (very narrow field of view from far away): the near and far faces
+    // of the box coincide, so it is visible whether a face touches the object. A perspective
+    // view shows two different frames and hides the contact.
+    if (!savedLens) savedLens = { fov: camera.fov, near: camera.near, far: camera.far };
+    const radius = size.length() / 2;
+    camera.fov = ORTHO_FOV_DEG;
+    const dist = (radius / Math.sin(THREE.MathUtils.degToRad(ORTHO_FOV_DEG) / 2)) * 1.05;
+    camera.near = dist * 0.1;
+    camera.far = dist * 10;
+    camera.updateProjectionMatrix();
+    camera.position.copy(center).addScaledVector(dir, dist);
+    camera.up.copy(up);
+    camera.lookAt(center);
+    if (controls) { controls.target.copy(center); controls.update(); }
+}
+
+const ORTHO_FOV_DEG = 1;
+let savedLens = null; // camera fov/near/far before the first box view
+
+/** Back to the normal perspective camera, looking at the same point from a usual distance. */
+export function restorePerspectiveView() {
+    if (!savedLens) return;
+    const { camera } = getSceneState();
+    const controls = getControls();
+    const target = controls ? controls.target.clone() : new THREE.Vector3();
+    const dir = camera.position.clone().sub(target);
+    const dist = dir.length() * Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2)
+        / Math.sin(THREE.MathUtils.degToRad(savedLens.fov) / 2);
+    camera.fov = savedLens.fov; camera.near = savedLens.near; camera.far = savedLens.far;
+    camera.updateProjectionMatrix();
+    camera.position.copy(target).addScaledVector(dir.normalize(), dist);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(target);
+    if (controls) controls.update();
+    savedLens = null;
+}
+
+/**
+ * Rotate the model (about the box centre) so the measure box becomes parallel to the scene
+ * axes and grid: the object then stands "as in a container". The box keeps its size.
+ */
+export function alignModelToMeasureBox() {
+    const obj = getCurrentModel();
+    if (!box || !obj) return;
+    box.updateMatrixWorld(true);
+    const center = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+    box.matrixWorld.decompose(center, q, s);
+    const m = new THREE.Matrix4().makeTranslation(center.x, center.y, center.z)
+        .multiply(new THREE.Matrix4().makeRotationFromQuaternion(q.clone().invert()))
+        .multiply(new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z));
+    obj.applyMatrix4(m);
+    obj.updateMatrixWorld(true);
+    box.quaternion.identity();
+    box.updateMatrixWorld(true);
+    const { camera } = getSceneState();
+    camera.up.set(0, 1, 0);
+}
+
+// ------------------------- FINE ALIGN (sliders) -------------------------
+// After alignModelToMeasureBox the box is parallel to the scene axes. The operator then
+// rotates the model by small angles about the box centre: roll about the object's length,
+// pitch about its width, yaw about the vertical. Angles are absolute from the start state,
+// so moving a slider back to 0 restores it exactly.
+let fineAlign = null; // { base: Matrix4, center: Vector3, lengthAxis, widthAxis }
+
+export function beginFineAlign() {
+    const obj = getCurrentModel();
+    if (!box || !obj) return null;
+    alignModelToMeasureBox();
+    setMeasureBoxGizmoVisible(false); // sliders move the model; handles would only get in the way
+    obj.updateMatrix();
+    box.updateMatrixWorld(true);
+    const size = getBoxWorldSize(box);
+    fineAlign = {
+        base: obj.matrix.clone(),
+        center: box.getWorldPosition(new THREE.Vector3()),
+        lengthAxis: size.x >= size.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1),
+        widthAxis: size.x >= size.z ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0)
+    };
+    return { ok: true };
+}
+
+export function setFineAlign(rollDeg, pitchDeg, yawDeg) {
+    const obj = getCurrentModel();
+    if (!fineAlign || !obj) return;
+    const d = THREE.MathUtils.degToRad;
+    const c = fineAlign.center;
+    const r = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(0, 1, 0), d(yawDeg))
+        .multiply(new THREE.Matrix4().makeRotationAxis(fineAlign.widthAxis, d(pitchDeg)))
+        .multiply(new THREE.Matrix4().makeRotationAxis(fineAlign.lengthAxis, d(rollDeg)));
+    const m = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(r)
+        .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z))
+        .multiply(fineAlign.base);
+    m.decompose(obj.position, obj.quaternion, obj.scale);
+    obj.updateMatrixWorld(true);
+}
+
+/** Refit the box tightly around the model in its current pose (keeps the box parallel to the axes). */
+export function refitMeasureBox() {
+    const obj = getCurrentModel();
+    if (!box || !obj) return;
+    obj.updateMatrixWorld(true);
+    // Axis-parallel box from the exact vertex extents (the model has just been aligned to the axes).
+    const bb = new THREE.Box3().setFromObject(obj, true);
+    const size = bb.getSize(new THREE.Vector3()), center = bb.getCenter(new THREE.Vector3());
+    const old = box.geometry;
+    box.geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
+    box.scale.set(1, 1, 1);
+    box.quaternion.identity();
+    box.position.copy(center);
+    box.children.forEach(ch => {
+        if (ch.isLineSegments) { ch.geometry.dispose(); ch.geometry = new THREE.EdgesGeometry(box.geometry); }
+    });
+    old.dispose();
+    // fineAlign.center stays fixed for the whole session: sliders are absolute angles about it.
+    box.updateMatrixWorld(true);
+}
+
+export function endFineAlign(apply) {
+    const obj = getCurrentModel();
+    if (fineAlign && obj && !apply) {
+        fineAlign.base.decompose(obj.position, obj.quaternion, obj.scale);
+        obj.updateMatrixWorld(true);
+        refitMeasureBox();
+    }
+    fineAlign = null;
 }
 
 export function getMeasureBoxSizeMM() {

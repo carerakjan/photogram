@@ -1,6 +1,8 @@
 import React, { useState } from "react";
-import { Menu, Button, Divider } from "@mantine/core";
+import { Menu, Button, Divider, Group } from "@mantine/core";
 import {
+    IconAdjustmentsHorizontal,
+    IconEye,
     IconRuler,
     IconRulerMeasure,
     IconBox,
@@ -61,6 +63,30 @@ export function MeasureMenu() {
                 >
                     Scale Box
                 </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconEye size={14} />}
+                    onClick={() => viewerCore.toggleMeasureBoxGizmo()}
+                >
+                    Show / Hide Gizmo
+                </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconAdjustmentsHorizontal size={14} />}
+                    onClick={() => viewerCore.alignStart()}
+                >
+                    Fine Align...
+                </Menu.Item>
+
+                <Menu.Label>View along box</Menu.Label>
+                <Group gap={4} px="xs" pb={6}>
+                    {[["top", "Top"], ["side", "Side"], ["front", "Front"], ["persp", "Persp"]].map(([v, label]) => (
+                        <Button key={v} size="compact-xs" variant="default"
+                            onClick={() => viewerCore.viewAlongMeasureBox(v)}>
+                            {label}
+                        </Button>
+                    ))}
+                </Group>
 
                 <Divider />
 
