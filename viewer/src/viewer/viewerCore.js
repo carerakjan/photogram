@@ -42,10 +42,43 @@ import {
   startMeasureBox,
   cancelMeasureBox,
   setMeasureBoxMode,
-  getMeasureBoxSizeMM
+  getMeasureBoxSizeMM,
+  viewAlongMeasureBox,
+  restorePerspectiveView,
+  alignModelToMeasureBox,
+  beginFineAlign,
+  setFineAlign,
+  refitMeasureBox,
+  endFineAlign,
+  setMeasureBoxGizmoVisible,
+  isMeasureBoxGizmoVisible
 } from "./core/measure";
 
 import { flattenModel } from "./core/flattenModel";
+import {
+    prepareGroundCut,
+    previewGroundCut,
+    applyGroundCut,
+    clearGroundCutPreview
+} from "./core/groundCut";
+import { getSceneState } from "./core/initScene";
+import {
+    startSelection,
+    stopSelection,
+    setSelectionMode,
+    clearSelection,
+    deleteSelection,
+    isSelectionActive
+} from "./core/selection";
+import {
+    startRectCalibration,
+    stopRectCalibration,
+    isRectCalibrationActive,
+    setRectReference,
+    undoRectPoint,
+    resetRectPoints,
+    applyRectCalibration
+} from "./core/calibrateRect";
 
 import {
     initTransformControls,
@@ -121,6 +154,8 @@ const viewerCore = {
     // SCENE CLICK HANDLING
     // -------------------------------------------------------------------
     onCanvasClick(event) {
+        // Select & Delete and rectangle calibration handle their own pointer events.
+        if (isSelectionActive() || isRectCalibrationActive()) return;
         const point = raycastFromMouseEvent(event);
         if (!point) return;
 
@@ -188,6 +223,80 @@ const viewerCore = {
         return getMeasureBoxSizeMM();
     },
 
+    // Rectangle calibration panel (events calib:open / calib:update / calib:close).
+    calibRectStart() {
+        startRectCalibration(info => viewerEvents.emit("calib:update", info));
+        setRectReference(520, 112);
+        viewerEvents.emit("calib:open");
+        // re-emit the initial state after the panel subscribed
+        setRectReference(520, 112);
+    },
+
+    calibSetReference(w, h) {
+        setRectReference(w, h);
+    },
+
+    calibUndoPoint() {
+        undoRectPoint();
+    },
+
+    calibReset() {
+        resetRectPoints();
+    },
+
+    calibApply() {
+        const r = applyRectCalibration();
+        if (r) console.log("Rectangle calibration applied:", r);
+        viewerEvents.emit("calib:close");
+        return r;
+    },
+
+    calibCancel() {
+        stopRectCalibration();
+        viewerEvents.emit("calib:close");
+    },
+
+    toggleMeasureBoxGizmo() {
+        setMeasureBoxGizmoVisible(!isMeasureBoxGizmoVisible());
+        return isMeasureBoxGizmoVisible();
+    },
+
+    viewAlongMeasureBox(view) {
+        if (view === "persp") restorePerspectiveView();
+        else viewAlongMeasureBox(view);
+    },
+
+    alignModelToMeasureBox() {
+        pushState("align-to-box");
+        alignModelToMeasureBox();
+    },
+
+    // Align panel: box parallel to the axes, then roll/pitch/yaw sliders (event "align:open").
+    alignStart() {
+        pushState("fine-align");
+        if (!beginFineAlign()) return;
+        viewerEvents.emit("align:open");
+    },
+
+    alignSet(roll, pitch, yaw) {
+        setFineAlign(roll, pitch, yaw);
+    },
+
+    alignFitBox() {
+        refitMeasureBox();
+    },
+
+    alignApply() {
+        refitMeasureBox();
+        endFineAlign(true);
+        viewerEvents.emit("align:close");
+    },
+
+    alignCancel() {
+        endFineAlign(false);
+        viewerEvents.emit("align:close");
+    },
+
     // -------------------------------------------------------------------
     // TRANSFORM CONTROLS
     // -------------------------------------------------------------------
@@ -227,6 +336,63 @@ const viewerCore = {
     // -------------------------------------------------------------------
     // GEOMETRY OPERATIONS
     // -------------------------------------------------------------------
+    // Ground cut with operator control: start levels the model on the ground and opens
+    // the panel (event "groundCut:open"); preview/apply/cancel are driven by its slider.
+    groundCutStart() {
+        pushState("ground-cut");
+        const info = prepareGroundCut();
+        if (!info) {
+            viewerEvents.emit("groundCut:error", "No near-horizontal ground plane found");
+            return null;
+        }
+        const { renderer, scene } = getSceneState();
+        previewGroundCut(info.suggested, renderer, scene);
+        viewerEvents.emit("groundCut:open", info);
+        return info;
+    },
+
+    groundCutPreview(cutY) {
+        const { renderer, scene } = getSceneState();
+        previewGroundCut(cutY, renderer, scene);
+    },
+
+    groundCutApply(cutY) {
+        const { scene } = getSceneState();
+        const removed = applyGroundCut(cutY, scene);
+        viewerEvents.emit("groundCut:close");
+        return removed;
+    },
+
+    // Select & Delete: click a fragment or drag a box, preview in red, Delete removes.
+    selectStart() {
+        startSelection(info => viewerEvents.emit("select:update", info));
+        viewerEvents.emit("select:open");
+    },
+
+    selectMode(mode) {
+        setSelectionMode(mode);
+    },
+
+    selectClear() {
+        clearSelection();
+    },
+
+    selectDelete() {
+        return deleteSelection(() => pushState("delete-selection"));
+    },
+
+    selectDone() {
+        stopSelection();
+        viewerEvents.emit("select:close");
+    },
+
+    // Keeps the levelling (useful on its own), removes only the preview.
+    groundCutCancel() {
+        const { scene } = getSceneState();
+        clearGroundCutPreview(scene);
+        viewerEvents.emit("groundCut:close");
+    },
+
     flatten() {
         pushState("flatten");
         flattenModel();

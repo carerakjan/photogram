@@ -27,7 +27,7 @@ export function initSceneHelpers() {
 
     // ---------------- AXES ----------------
     axesHelper = new THREE.AxesHelper(1.5);
-    axesHelper.visible = true;
+    axesHelper.visible = false; // hidden by default (toggle in the toolbar)
     scene.add(axesHelper);
 
     // ---------------- LIGHTS ----------------
@@ -106,6 +106,6 @@ export function isGridVisible() {
 }
 
 export function isAxesVisible() {
-    return axesHelper ? axesHelper.visible : true;
+    return axesHelper ? axesHelper.visible : false; // toolbar may ask before init: hidden by default
 }
 

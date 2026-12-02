@@ -138,14 +138,29 @@ bash scripts/4_run_openmvs.sh
 | `CAMERA_MODEL` | `-CameraModel` | `OPENCV` | модель камери (з дисторсією; далі андисторсія) |
 | `MAX_IMAGE_SIZE` | `-MaxImageSize` | `4096` | макс. сторона кадру для SIFT |
 | `SEQ_OVERLAP` | `-SeqOverlap` | `15` | скільки сусідніх кадрів матчити |
+| `QUADRATIC_OVERLAP` | `-NoQuadraticOverlap` | `1` | ще й кадри з розривом 16, 32, 64…; вимкнути для симетричних об'єктів (перед/зад авто з однаковим номером дають хибні пари) |
+| `TWO_VIEW_MIN_INLIERS` | `-TwoViewMinInliers` | `15` | мінімум інлаєрів для пари кадрів. На авто 100 відсіяв і слабкі справжні пари: модель розпалась на 3 частини. Залишаємо 15 |
+| `PAIR_FILTER` | `-PairFilter` | `0` | перевіряє далекі пари проти орієнтацій, усереднених лише за сусідніми кадрами, і видаляє хибні (симетрія перед/зад). Потрібен Node.js |
+| `PAIR_FILTER_MAX_DEG` | `-PairFilterMaxDeg` | `30` | допуск розбіжності повороту для далекої пари, градуси |
+| `LOOP_CLOSURE` | `-LoopClosure` | `0` | другий прохід: пари між колами зйомки, знайдені за позами першого проходу, матчаться, фільтруються (як `PAIR_FILTER`), і mapper запускається ще раз. Краще з `-NoQuadraticOverlap`. Потрібен Node.js |
+| `MASK_PATH` | `-MaskPath` | — | тека з масками об'єкта `<кадр>.mask.png` (255 = об'єкт) для DensifyPointCloud, напр. `workspace\masks` від `scripts/masks/sam2_video_masks.py`; фон (земля) не потрапляє в хмару |
+| `SAVE_RUN` | `-NoSaveRun` | `1` | копіювати результат кожного кроку в `workspace/runs/<дата-час>_colmap_<прапорці>/` (OpenMVS у підпапку `openmvs/` того прогону COLMAP), з `params.txt` і QA; ~0,6 GB на COLMAP, ~0,3 GB на OpenMVS |
+| `RUN_TAG` | `-RunTag` | — | мітка в назві папки прогону, напр. назва об'єкта (`kuga`, `boat1`) |
+| `MAPPER` | `-Mapper` | `incremental` | `global` = глобальний SfM (усереднення поворотів, усі пози разом), має краще зводити кола зйомки |
 | `MIN_NUM_MATCHES` | `-MinNumMatches` | `15` | мінімум матчів для пари в mapper |
+| `ALIGN_UP` | `-NoAlignUp` | `1` | повернути модель «верхом» на +Y за орієнтацією кадрів (`model_orientation_aligner` + поворот); лише поворот, розміри не змінюються |
 | `FACTOR` | `-Factor` | авто | брати кожен N-й кадр |
 | `DENSE_RES_LEVEL` | `-DenseResLevel` | `1` | DensifyPointCloud `--resolution-level` |
 | `REFINE_RES_LEVEL` | `-RefineResLevel` | `2` | RefineMesh `--resolution-level` |
 | `MAX_FACE_AREA` | `-MaxFaceArea` | `64` | RefineMesh `--max-face-area` |
 | `SKIP_REFINE` | `-SkipRefine` | `0` | пропустити RefineMesh |
+| `OPENMVS_FROM` | `-OpenMvsFrom` | `scene` | `mesh` = почати з ReconstructMesh на готовому `scene_dense.mvs` (без повторного Densify) |
+| `MESH_MIN_POINT_DIST` | `-MeshMinPointDist` | `2.5` | ReconstructMesh `--min-point-distance` (px); більше = менше точок і RAM |
+| `MESH_FREE_SPACE` | `-MeshFreeSpace` | `0` | ReconstructMesh `--free-space-support`: слабко представлені поверхні (глянцевий дах) не «провалюються»; більше RAM |
+| `MESH_CLEANUP` | `-NoMeshCleanup` | `1` | лишати лише найбільшу компоненту mesh (прибирає «літаючі» фрагменти фону); `0` = базова лінія для A/B |
+| `CLEAN_MIN_RATIO` | `-CleanMinRatio` | `1.0` | лишати ще й компоненти з ≥ ratio × граней найбільшої (напр. `0.2`) |
 | `COLMAP_IMAGE` | `-ColmapImage` | `colmap/colmap:latest` | можна закріпити версію, напр. `colmap/colmap:20261109.9263` |
-| `OPENMVS_IMAGE` | `-OpenMvsImage` | `openmvs:stable` | |
+| `OPENMVS_IMAGE` | `-OpenMvsImage` | `openmvs:cuda` (`openmvs:stable` з `-Cpu`) | CUDA-збірка рахує DensifyPointCloud на GPU; `openmvs:stable` — лише CPU |
 | `FFMPEG_IMAGE` | `-FfmpegImage` | `jrottenberg/ffmpeg:9.1-ubuntu2404` | |
 | `PROJECT_DIR` | `-ProjectDir` | порожньо | тека з даними, якщо вона окремо від коду |
 
@@ -171,8 +186,8 @@ bash scripts/4_run_openmvs.sh
 
 **3. (опційно) BIN → TXT**: `workspace/dense/sparse_txt/`.
 
-**4. OpenMVS**: `InterfaceCOLMAP` → `DensifyPointCloud` → `ReconstructMesh` → `RefineMesh` → `TextureMesh`
-→ `workspace/output/model.obj`.
+**4. OpenMVS**: `InterfaceCOLMAP` → `DensifyPointCloud` → `ReconstructMesh` → очистка mesh (найбільша компонента, `scripts/lib/mesh_keep_largest.py`) → `RefineMesh` → `TextureMesh`
+→ `workspace/output/model.obj`. Для A/B у `workspace/mvs/` лишаються `mesh.ply` (сирий) і `mesh_clean.ply`.
 
 ---
 

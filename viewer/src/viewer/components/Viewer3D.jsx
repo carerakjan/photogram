@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CalibrationModal } from "./CalibrationModal";
+import { GroundCutPanel } from "../../ui/GroundCutPanel";
+import { SelectPanel } from "../../ui/SelectPanel";
+import { AlignPanel } from "../../ui/AlignPanel";
+import { CalibratePanel } from "../../ui/CalibratePanel";
 
 import viewerCore from "../viewerCore";
 
@@ -54,6 +58,10 @@ export default function Viewer3D() {
         onClose={() => setShowCalibrationModal(false)}
         onApply={(mm) => viewerCore.applyCalibration(mm)}
       />
+      <GroundCutPanel />
+      <SelectPanel />
+      <AlignPanel />
+      <CalibratePanel />
     </>
     
   );

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Підготовка Docker-образів:
 #   * COLMAP  — офіційний образ з CUDA (pull, не збираємо)
-#   * OpenMVS — збираємо з docker/Dockerfile.openmvs
+#   * OpenMVS — збираємо з docker/Dockerfile.openmvs (з CUDA; USE_GPU=0 -> лише CPU)
 #   * перевірка, що GPU видно в контейнері
 
 source "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/lib/common.sh"
@@ -14,7 +14,11 @@ echo "[*] Pulling $COLMAP_IMAGE ..."
 docker pull "$COLMAP_IMAGE"
 
 echo "[*] Building $OPENMVS_IMAGE ..."
-docker build -f "$DOCKER_REPO_ROOT/docker/Dockerfile.openmvs" -t "$OPENMVS_IMAGE" "$DOCKER_REPO_ROOT"
+OPENMVS_BUILD_ARGS=()
+if [ "$USE_GPU" != "1" ]; then
+    OPENMVS_BUILD_ARGS=(--build-arg BASE_IMAGE=ubuntu:22.04 --build-arg USE_CUDA=OFF)
+fi
+docker build -f "$DOCKER_REPO_ROOT/docker/Dockerfile.openmvs" "${OPENMVS_BUILD_ARGS[@]}" -t "$OPENMVS_IMAGE" "$DOCKER_REPO_ROOT"
 
 if ! command -v ffmpeg >/dev/null 2>&1; then
     echo "[*] ffmpeg not found on host, pulling $FFMPEG_IMAGE ..."

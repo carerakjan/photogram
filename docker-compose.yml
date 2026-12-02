@@ -32,10 +32,17 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.openmvs
-    image: ${OPENMVS_IMAGE:-openmvs:stable}
+    image: ${OPENMVS_IMAGE:-openmvs:cuda}
     working_dir: /data
     volumes: *data
     profiles: ["tools"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
 
   ffmpeg:
     image: ${FFMPEG_IMAGE:-jrottenberg/ffmpeg:9.1-ubuntu2404}

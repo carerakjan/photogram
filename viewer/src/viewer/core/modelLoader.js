@@ -6,6 +6,8 @@ import { getSceneState } from "./initScene";
 
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
+import { levelOnGround } from "./groundCut";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 
 // ======================================================================
@@ -13,6 +15,9 @@ import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 // ======================================================================
 
 let currentModel = null;
+
+// Object URLs of picked texture files; revoked when the model is replaced.
+let objectUrls = [];
 
 // задаємо базову висоту моделі після нормалізації (для consistency)
 const NORMALIZED_HEIGHT = 1.0;
@@ -36,11 +41,20 @@ export function setCurrentModel(model) {
 // ======================================================================
 function autoOrientModelPCA(object) {
     const positions = [];
+    // Dense clouds have millions of points; a uniform sample is enough for a 3x3 covariance.
+    const MAX_SAMPLES = 200000;
+    let total = 0;
+    object.traverse(child => {
+        if ((child.isMesh || child.isPoints) && child.geometry?.attributes?.position) {
+            total += child.geometry.attributes.position.count;
+        }
+    });
+    const stride = Math.max(1, Math.ceil(total / MAX_SAMPLES));
 
     object.traverse(child => {
-        if (child.isMesh && child.geometry?.attributes?.position) {
+        if ((child.isMesh || child.isPoints) && child.geometry?.attributes?.position) {
             const arr = child.geometry.attributes.position.array;
-            for (let i = 0; i < arr.length; i += 3) {
+            for (let i = 0; i < arr.length; i += 3 * stride) {
                 positions.push([arr[i], arr[i + 1], arr[i + 2]]);
             }
         }
@@ -105,8 +119,14 @@ function autoOrientModelPCA(object) {
  * Основний метод завантаження
  * file: File (from <input type="file"> or React)
  */
-export async function loadModel(file) {
-    const ext = file.name.split(".").pop().toLowerCase();
+export async function loadModel(fileOrFiles) {
+    // One File, or a FileList/array: model + companions (.mtl, textures).
+    const files = fileOrFiles instanceof File ? [fileOrFiles] : Array.from(fileOrFiles || []);
+    const extOf = f => f.name.split(".").pop().toLowerCase();
+    const file = files.find(f => ["glb", "gltf", "obj", "ply"].includes(extOf(f)));
+    if (!file) throw new Error("No model file (.glb, .gltf, .obj, .ply) selected");
+    const ext = extOf(file);
+    const extraFiles = files.filter(f => f !== file);
 
     cleanupCurrentModel();
 
@@ -115,7 +135,7 @@ export async function loadModel(file) {
     if (ext === "glb" || ext === "gltf") {
         model = await loadGLB(file);
     } else if (ext === "obj") {
-        model = await loadOBJ(file);
+        model = await loadOBJ(file, extraFiles);
     } else if (ext === "ply") {
         model = await loadPLY(file);
     } else {
@@ -160,9 +180,40 @@ async function loadGLB(file) {
     });
 }
 
-async function loadOBJ(file) {
+/**
+ * OBJ with optional texture. OpenMVS TextureMesh writes model.obj + model.mtl +
+ * model_material_0_map_Kd.jpg; the user selects all of them in one dialog.
+ * Without the .mtl the model is loaded grey, as before.
+ */
+async function loadOBJ(file, extraFiles = []) {
     const text = await file.text();
     const loader = new OBJLoader();
+
+    const mtlFile = extraFiles.find(f => f.name.toLowerCase().endsWith(".mtl"));
+    if (mtlFile) {
+        // Texture paths in the .mtl are bare file names: map them to the picked files.
+        const byName = new Map();
+        for (const f of extraFiles) {
+            const url = URL.createObjectURL(f);
+            objectUrls.push(url);
+            byName.set(f.name.toLowerCase(), url);
+        }
+        const manager = new THREE.LoadingManager();
+        manager.setURLModifier(url => {
+            const name = decodeURIComponent(url.split(/[\\/]/).pop()).toLowerCase();
+            if (byName.has(name)) return byName.get(name);
+            console.warn(`Texture "${name}" was not selected together with the .mtl`);
+            return url;
+        });
+
+        const mtlLoader = new MTLLoader(manager);
+        // OpenMVS writes "Tr 1.0" meaning opaque; Three reads Tr as transparency,
+        // so without inverting it the model would be invisible.
+        mtlLoader.setMaterialOptions({ invertTrProperty: true });
+        const materials = mtlLoader.parse(await mtlFile.text(), "");
+        materials.preload();
+        loader.setMaterials(materials);
+    }
 
     const obj = loader.parse(text);
     obj.traverse(c => {
@@ -178,11 +229,25 @@ async function loadPLY(file) {
     const buffer = await file.arrayBuffer();
     const loader = new PLYLoader();
     const geom = loader.parse(buffer);
+    const hasColors = !!geom.attributes.color;
+
+    // PLY without faces (e.g. OpenMVS scene_dense.ply) is a point cloud. Rendering it as a
+    // Mesh joins every 3 consecutive points into a triangle and produces long "spikes".
+    if (!geom.index) {
+        const mat = new THREE.PointsMaterial({
+            size: 2,
+            sizeAttenuation: false,
+            vertexColors: hasColors,
+            color: hasColors ? 0xffffff : 0xdddddd
+        });
+        return new THREE.Points(geom, mat);
+    }
 
     geom.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
         color: 0xdddddd,
+        vertexColors: hasColors,
         flatShading: false
     });
 
@@ -231,6 +296,9 @@ function centerModel(model) {
 function cleanupCurrentModel() {
     const { scene } = getSceneState();
 
+    objectUrls.forEach(u => URL.revokeObjectURL(u));
+    objectUrls = [];
+
     if (!currentModel) return;
 
     scene.remove(currentModel);
@@ -241,7 +309,29 @@ function cleanupCurrentModel() {
 
 function addModelToScene(model) {
     const { scene } = getSceneState();
-    autoOrientModelPCA(model);
+    // The pipeline already orients models with up = +Y (from camera orientation, see
+    // scripts/2_run_colmap.sh, step 3b). Here we only fine-level on a near-horizontal
+    // ground plane if there is one (ground -> y = 0). Without a clear ground (boat on
+    // water, small object) the model is kept as loaded. The old PCA orientation is not
+    // used: it knows the plane axis but not its sign, so models often came upside down.
+    const level = levelOnGround(model, 0.15);
+    if (level) {
+        console.log("Levelled on ground:", level);
+        // Re-centre horizontally; keep the ground at y = 0.
+        const c = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
+        model.position.x -= c.x;
+        model.position.z -= c.z;
+        model.updateMatrixWorld(true);
+    } else {
+        // Keep the pipeline orientation; just centre it and stand it on the grid (lowest point y = 0).
+        console.log("No clear ground plane: keeping the model orientation as loaded.");
+        const bb = new THREE.Box3().setFromObject(model, true);
+        const c = bb.getCenter(new THREE.Vector3());
+        model.position.x -= c.x;
+        model.position.z -= c.z;
+        model.position.y -= bb.min.y;
+        model.updateMatrixWorld(true);
+    }
     scene.add(model);
 }
 

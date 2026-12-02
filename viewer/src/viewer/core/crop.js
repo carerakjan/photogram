@@ -33,7 +33,7 @@ export function enableCrop() {
     // Оновити матриці і зробити всі частини моделі видимими
     obj.updateMatrixWorld(true);
     obj.traverse(n => {
-        if (n.isMesh) n.visible = true;
+        if (n.isMesh || n.isPoints) n.visible = true;
     });
 
     // Bounding box моделі
@@ -155,17 +155,26 @@ export function applyCrop() {
     cropHistory.push(obj.clone(true));
 
     obj.traverse(node => {
+        if (node.isPoints && node.geometry) {
+            cropPoints(node, cropWorldBox);
+            return;
+        }
         if (!node.isMesh || !node.geometry) return;
 
         const geom = node.geometry.index
             ? node.geometry.toNonIndexed()
             : node.geometry.clone();
         const posAttr = geom.attributes.position;
+        // Keep UVs and vertex colors, otherwise a textured model turns grey after Crop.
+        const uvAttr = geom.attributes.uv;
+        const colAttr = geom.attributes.color;
 
         const worldMatrix = node.matrixWorld.clone();
         invWorldMatrix.copy(worldMatrix).invert();
 
         const newPositions = [];
+        const newUVs = [];
+        const newColors = [];
 
         const v1 = new THREE.Vector3();
         const v2 = new THREE.Vector3();
@@ -195,6 +204,10 @@ export function applyCrop() {
                     v2.x, v2.y, v2.z,
                     v3.x, v3.y, v3.z
                 );
+                for (let k = i; k < i + 3; k++) {
+                    if (uvAttr) newUVs.push(uvAttr.getX(k), uvAttr.getY(k));
+                    if (colAttr) for (let j = 0; j < colAttr.itemSize; j++) newColors.push(colAttr.getComponent(k, j));
+                }
             }
         }
 
@@ -204,6 +217,8 @@ export function applyCrop() {
                 "position",
                 new THREE.Float32BufferAttribute(newPositions, 3)
             );
+            if (uvAttr) newGeom.setAttribute("uv", new THREE.Float32BufferAttribute(newUVs, 2));
+            if (colAttr) newGeom.setAttribute("color", new THREE.Float32BufferAttribute(newColors, colAttr.itemSize));
             newGeom.computeVertexNormals();
 
             node.geometry.dispose();
@@ -217,6 +232,47 @@ export function applyCrop() {
 
     removeExistingCropTools();
     cropActive = false;
+}
+
+/**
+ * Crop хмари точок: лишаємо точки всередині CropBox (з кольорами, якщо є).
+ */
+function cropPoints(node, cropWorldBox) {
+    const src = node.geometry;
+    const pos = src.attributes.position;
+    const col = src.attributes.color;
+    const m = node.matrixWorld;
+    const v = new THREE.Vector3();
+
+    const keep = [];
+    for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m);
+        if (cropWorldBox.containsPoint(v)) keep.push(i);
+    }
+    if (keep.length === 0) {
+        node.visible = false;
+        return;
+    }
+
+    const newGeom = new THREE.BufferGeometry();
+    const p = new Float32Array(keep.length * 3);
+    keep.forEach((idx, k) => {
+        p[k * 3] = pos.getX(idx);
+        p[k * 3 + 1] = pos.getY(idx);
+        p[k * 3 + 2] = pos.getZ(idx);
+    });
+    newGeom.setAttribute("position", new THREE.BufferAttribute(p, 3));
+    if (col) {
+        const c = new Float32Array(keep.length * col.itemSize);
+        keep.forEach((idx, k) => {
+            for (let j = 0; j < col.itemSize; j++) c[k * col.itemSize + j] = col.getComponent(idx, j);
+        });
+        newGeom.setAttribute("color", new THREE.BufferAttribute(c, col.itemSize, col.normalized));
+    }
+
+    src.dispose();
+    node.geometry = newGeom;
+    node.visible = true;
 }
 
 /**
@@ -246,7 +302,7 @@ export function undoLastCrop() {
     // 🔥 Оновити матриці та видимість
     previousObj.updateMatrixWorld(true);
     previousObj.traverse(n => {
-        if (n.isMesh) n.visible = true;
+        if (n.isMesh || n.isPoints) n.visible = true;
     });
 
     // Повністю почистити crop-стан

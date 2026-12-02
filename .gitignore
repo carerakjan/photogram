@@ -1,16 +1,62 @@
-workspace/images
-workspace/database.db
-workspace/sparse
-workspace/mvs
-workspace/output
-input/images
-input/video
+# ---------------------------------------------------------------------------
+# Pipeline data (inputs and everything generated from them)
+# ---------------------------------------------------------------------------
+input/
+workspace/
+
+# Same artifacts if a data dir (PROJECT_DIR) ends up elsewhere inside the repo
+# Videos and frames
+*.mp4
+*.mov
+*.avi
+*.mkv
+# COLMAP: database, binary/text models, stereo configs
+*.db
+*.db-shm
+*.db-wal
+*.bin
+cameras.txt
+images.txt
+points3D.txt
+frames.txt
+rigs.txt
+patch-match.cfg
+fusion.cfg
+run-colmap-geometric.sh
+run-colmap-photometric.sh
+# OpenMVS: scene, depth maps, meshes, textures
+*.mvs
+*.dmap
+*.ply
+*.obj
+*.mtl
+*.glb
+*.gltf
+# Logs (OpenMVS writes <Tool>-<timestamp>.log next to its outputs)
+*.log
+
+# ---------------------------------------------------------------------------
+# Viewer
+# ---------------------------------------------------------------------------
 node_modules
+dist
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# ---------------------------------------------------------------------------
+# Misc
+# ---------------------------------------------------------------------------
 .env
 .DS_Store
+Thumbs.db
+desktop.ini
 .vscode
 .idea
-*.log
-dist
 *.zip
-workspace/dense

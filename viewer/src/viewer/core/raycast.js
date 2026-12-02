@@ -5,6 +5,8 @@ import { getSceneState } from "./initScene";
 import { getCurrentModel } from "./modelLoader";
 
 const raycaster = new THREE.Raycaster();
+// Point clouds: hit radius in world units (model is normalized to height 1). Default is 1.
+raycaster.params.Points.threshold = 0.005;
 const mouse = new THREE.Vector2();
 
 // ======================================================================

@@ -1,6 +1,9 @@
 import React, { useState } from "react";
-import { Menu, Button, Divider } from "@mantine/core";
+import { Menu, Button, Divider, Group } from "@mantine/core";
 import {
+    IconAdjustmentsHorizontal,
+    IconEye,
+    IconRectangle,
     IconRuler,
     IconRulerMeasure,
     IconBox,
@@ -28,10 +31,17 @@ export function MeasureMenu() {
                 <Menu.Label>Measurement Tools</Menu.Label>
 
                 <Menu.Item
+                    leftSection={<IconRectangle size={14} />}
+                    onClick={() => viewerCore.calibRectStart()}
+                >
+                    Calibrate by Rectangle...
+                </Menu.Item>
+
+                <Menu.Item
                     leftSection={<IconRulerMeasure size={14} />}
                     onClick={() => viewerCore.startCalibration()}
                 >
-                    Calibrate
+                    Calibrate (2 points)
                 </Menu.Item>
 
                 <Menu.Item
@@ -62,6 +72,30 @@ export function MeasureMenu() {
                     Scale Box
                 </Menu.Item>
 
+                <Menu.Item
+                    leftSection={<IconEye size={14} />}
+                    onClick={() => viewerCore.toggleMeasureBoxGizmo()}
+                >
+                    Show / Hide Gizmo
+                </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconAdjustmentsHorizontal size={14} />}
+                    onClick={() => viewerCore.alignStart()}
+                >
+                    Fine Align...
+                </Menu.Item>
+
+                <Menu.Label>View along box</Menu.Label>
+                <Group gap={4} px="xs" pb={6}>
+                    {[["top", "Top"], ["side", "Side"], ["front", "Front"], ["persp", "Persp"]].map(([v, label]) => (
+                        <Button key={v} size="compact-xs" variant="default"
+                            onClick={() => viewerCore.viewAlongMeasureBox(v)}>
+                            {label}
+                        </Button>
+                    ))}
+                </Group>
+
                 <Divider />
 
                 <Menu.Item
@@ -85,17 +119,23 @@ export function MeasureMenu() {
                             fontSize: 13,
                         }}
                         >
-                        {["X", "Y", "Z"].map((axis, i) => (
+                        {/* Model is levelled (up = Y): length/width are the longer/shorter
+                            horizontal box edges, height is the vertical one. */}
+                        {[
+                            ["Length", dims.x >= dims.z ? "x" : "z"],
+                            ["Width", dims.x >= dims.z ? "z" : "x"],
+                            ["Height", "y"],
+                        ].map(([label, axis]) => (
                             <div
-                            key={axis}
+                            key={label}
                             style={{
                                 display: "flex",
                                 justifyContent: "space-between",
                                 opacity: 0.9,
                             }}
                             >
-                            <span>{axis}:</span>
-                            <b>{dims[axis.toLowerCase()].toFixed(1)} mm</b>
+                            <span>{label} <span style={{ opacity: 0.5 }}>({axis.toUpperCase()})</span>:</span>
+                            <b>{dims[axis].toFixed(1)} mm</b>
                             </div>
                         ))}
                         </div>
