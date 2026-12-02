@@ -70,6 +70,15 @@ import {
     deleteSelection,
     isSelectionActive
 } from "./core/selection";
+import {
+    startRectCalibration,
+    stopRectCalibration,
+    isRectCalibrationActive,
+    setRectReference,
+    undoRectPoint,
+    resetRectPoints,
+    applyRectCalibration
+} from "./core/calibrateRect";
 
 import {
     initTransformControls,
@@ -145,8 +154,8 @@ const viewerCore = {
     // SCENE CLICK HANDLING
     // -------------------------------------------------------------------
     onCanvasClick(event) {
-        // Select & Delete handles its own pointer events.
-        if (isSelectionActive()) return;
+        // Select & Delete and rectangle calibration handle their own pointer events.
+        if (isSelectionActive() || isRectCalibrationActive()) return;
         const point = raycastFromMouseEvent(event);
         if (!point) return;
 
@@ -212,6 +221,39 @@ const viewerCore = {
 
     getMeasureBoxSizeMM() {
         return getMeasureBoxSizeMM();
+    },
+
+    // Rectangle calibration panel (events calib:open / calib:update / calib:close).
+    calibRectStart() {
+        startRectCalibration(info => viewerEvents.emit("calib:update", info));
+        setRectReference(520, 112);
+        viewerEvents.emit("calib:open");
+        // re-emit the initial state after the panel subscribed
+        setRectReference(520, 112);
+    },
+
+    calibSetReference(w, h) {
+        setRectReference(w, h);
+    },
+
+    calibUndoPoint() {
+        undoRectPoint();
+    },
+
+    calibReset() {
+        resetRectPoints();
+    },
+
+    calibApply() {
+        const r = applyRectCalibration();
+        if (r) console.log("Rectangle calibration applied:", r);
+        viewerEvents.emit("calib:close");
+        return r;
+    },
+
+    calibCancel() {
+        stopRectCalibration();
+        viewerEvents.emit("calib:close");
     },
 
     toggleMeasureBoxGizmo() {

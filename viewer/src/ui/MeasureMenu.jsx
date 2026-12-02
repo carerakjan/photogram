@@ -3,6 +3,7 @@ import { Menu, Button, Divider, Group } from "@mantine/core";
 import {
     IconAdjustmentsHorizontal,
     IconEye,
+    IconRectangle,
     IconRuler,
     IconRulerMeasure,
     IconBox,
@@ -30,10 +31,17 @@ export function MeasureMenu() {
                 <Menu.Label>Measurement Tools</Menu.Label>
 
                 <Menu.Item
+                    leftSection={<IconRectangle size={14} />}
+                    onClick={() => viewerCore.calibRectStart()}
+                >
+                    Calibrate by Rectangle...
+                </Menu.Item>
+
+                <Menu.Item
                     leftSection={<IconRulerMeasure size={14} />}
                     onClick={() => viewerCore.startCalibration()}
                 >
-                    Calibrate
+                    Calibrate (2 points)
                 </Menu.Item>
 
                 <Menu.Item
