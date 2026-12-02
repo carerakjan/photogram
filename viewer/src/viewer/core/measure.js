@@ -80,9 +80,17 @@ export function startMeasureBox() {
     const { scene, camera, renderer } = getSceneState();
 
     obj.updateMatrixWorld(true);
-    const bb = new THREE.Box3().setFromObject(obj);
-    const size = bb.getSize(new THREE.Vector3());
-    const center = bb.getCenter(new THREE.Vector3());
+    // Minimum oriented box around the actual vertices (model is levelled, up = +Y):
+    // the model's heading around Y is arbitrary, so an axis-aligned box would be too big.
+    const fit = fitOrientedBox(obj);
+    let size, center, yaw = 0;
+    if (fit) {
+        ({ size, center, yaw } = fit);
+    } else {
+        const bb = new THREE.Box3().setFromObject(obj, true);
+        size = bb.getSize(new THREE.Vector3());
+        center = bb.getCenter(new THREE.Vector3());
+    }
 
     const geom = new THREE.BoxGeometry(size.x, size.y, size.z);
     const mat = new THREE.MeshBasicMaterial({
@@ -94,6 +102,7 @@ export function startMeasureBox() {
 
     box = new THREE.Mesh(geom, mat);
     box.position.copy(center);
+    box.rotation.y = yaw;
     scene.add(box);
 
     // -------------------------------
@@ -234,6 +243,87 @@ function clearMeasureBox() {
 
     measureBoxActive = false;
     clearActiveTool();
+}
+
+// Minimum-area rectangle in the horizontal (XZ) plane of the model's world-space vertices
+// (convex hull + one hull edge per candidate orientation), height = Y extent.
+// Returns { size: Vector3 (local x = along the rectangle edge, y = up, z), center, yaw } or null.
+function fitOrientedBox(obj, maxPoints = 300000) {
+    const pts = []; // [x, z]
+    let yMin = Infinity, yMax = -Infinity;
+    let total = 0;
+    obj.traverse(o => {
+        if ((o.isMesh || o.isPoints) && o.geometry?.attributes?.position && o.visible !== false) {
+            total += o.geometry.attributes.position.count;
+        }
+    });
+    if (!total) return null;
+    const step = Math.max(1, Math.floor(total / maxPoints));
+    const v = new THREE.Vector3();
+    obj.traverse(o => {
+        if (!(o.isMesh || o.isPoints) || !o.geometry?.attributes?.position || o.visible === false) return;
+        const pos = o.geometry.attributes.position;
+        const idx = o.geometry.index;
+        // With an index, only vertices referenced by triangles count (crop/delete keep unused ones).
+        if (idx && o.isMesh) {
+            const used = new Uint8Array(pos.count);
+            for (let i = 0; i < idx.count; i++) used[idx.getX(i)] = 1;
+            for (let i = 0; i < pos.count; i += 1) {
+                if (!used[i] || i % step) continue;
+                v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+                pts.push([v.x, v.z]); if (v.y < yMin) yMin = v.y; if (v.y > yMax) yMax = v.y;
+            }
+        } else {
+            for (let i = 0; i < pos.count; i += step) {
+                v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+                pts.push([v.x, v.z]); if (v.y < yMin) yMin = v.y; if (v.y > yMax) yMax = v.y;
+            }
+        }
+    });
+    if (pts.length < 3) return null;
+
+    // Convex hull (monotone chain).
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lower = [], upper = [];
+    for (const p of pts) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+        lower.push(p);
+    }
+    for (let i = pts.length - 1; i >= 0; i--) {
+        const p = pts[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+        upper.push(p);
+    }
+    const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
+    if (hull.length < 3) return null;
+
+    // The minimum-area rectangle has a side collinear with a hull edge.
+    let best = null;
+    for (let i = 0; i < hull.length; i++) {
+        const a = hull[i], b = hull[(i + 1) % hull.length];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len < 1e-12) continue;
+        const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len; // edge direction
+        let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+        for (const p of hull) {
+            const u = p[0] * ux + p[1] * uz, w = -p[0] * uz + p[1] * ux;
+            if (u < u0) u0 = u; if (u > u1) u1 = u; if (w < w0) w0 = w; if (w > w1) w1 = w;
+        }
+        const area = (u1 - u0) * (w1 - w0);
+        if (!best || area < best.area) best = { area, ux, uz, u0, u1, w0, w1 };
+    }
+    const { ux, uz, u0, u1, w0, w1 } = best;
+    const cu = (u0 + u1) / 2, cw = (w0 + w1) / 2;
+    // Back to world: p = u * (ux, uz) + w * (-uz, ux)
+    const cx = cu * ux - cw * uz, cz = cu * uz + cw * ux;
+    // Box local +X along (ux, uz): rotation about Y by yaw maps (1,0,0) to (cos yaw, 0, -sin yaw).
+    const yaw = Math.atan2(-uz, ux);
+    return {
+        size: new THREE.Vector3(u1 - u0, yMax - yMin, w1 - w0),
+        center: new THREE.Vector3(cx, (yMin + yMax) / 2, cz),
+        yaw
+    };
 }
 
 // The box's own edge lengths (geometry x world scale), so a rotated box reports its
