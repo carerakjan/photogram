@@ -171,7 +171,17 @@ export function levelOnGround(obj, minInlierShare = 0) {
         const d = plane.distanceToPoint(p);
         if (d > threshold) above++; else if (d < -threshold) below++;
     }
-    if (below > above) plane.negate();
+    if (below > above) { plane.negate(); [above, below] = [below, above]; }
+
+    // Ground is a SUPPORT plane: the object stands on it, so almost nothing is below it.
+    // Without ground (e.g. SAM masks removed it) the largest near-horizontal plane is a hood,
+    // roof or windscreen with the whole object below -> don't level, keep the pipeline's
+    // orientation (step 3b: up from the cameras).
+    const MAX_BELOW_SHARE = 0.05;
+    if (below / pts.length > MAX_BELOW_SHARE) {
+        console.info(`levelOnGround: no support plane (${(100 * below / pts.length).toFixed(1)}% of points below the best plane) - orientation kept`);
+        return null;
+    }
 
     const q = new THREE.Quaternion().setFromUnitVectors(plane.normal.clone(), new THREE.Vector3(0, 1, 0));
     obj.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));

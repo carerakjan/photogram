@@ -323,7 +323,14 @@ function addModelToScene(model) {
         model.position.z -= c.z;
         model.updateMatrixWorld(true);
     } else {
+        // Keep the pipeline orientation; just centre it and stand it on the grid (lowest point y = 0).
         console.log("No clear ground plane: keeping the model orientation as loaded.");
+        const bb = new THREE.Box3().setFromObject(model, true);
+        const c = bb.getCenter(new THREE.Vector3());
+        model.position.x -= c.x;
+        model.position.z -= c.z;
+        model.position.y -= bb.min.y;
+        model.updateMatrixWorld(true);
     }
     scene.add(model);
 }
