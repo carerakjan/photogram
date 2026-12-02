@@ -24,6 +24,8 @@ set -euo pipefail
 #    MESH_CLEANUP=1        0 = не прибирати «літаючі» фрагменти (базова лінія)
 #    CLEAN_MIN_RATIO=1.0   лишати компоненти з >= ratio * граней найбільшої
 #                          (1.0 = лише найбільша; 0.2 = ще й великі відірвані частини)
+#    MASK_PATH=            тека (відносно кореня проєкту) з <кадр>.mask.png, 255 = об'єкт,
+#                          напр. workspace/masks (scripts/masks/sam2_video_masks.py)
 ############################################################
 
 source "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/lib/common.sh"
@@ -37,6 +39,7 @@ OPENMVS_FROM="${OPENMVS_FROM:-scene}"
 MESH_MIN_POINT_DIST="${MESH_MIN_POINT_DIST:-2.5}"
 MESH_FREE_SPACE="${MESH_FREE_SPACE:-0}"
 CLEAN_MIN_RATIO="${CLEAN_MIN_RATIO:-1.0}"
+MASK_PATH="${MASK_PATH:-}"
 
 BIN="/openmvs_build/bin"
 MVS="/data/workspace/mvs"
@@ -61,6 +64,19 @@ else
 fi
 mkdir -p "$PROJECT_ROOT/workspace/mvs" "$PROJECT_ROOT/workspace/output"
 
+# Маски об'єкта (напр. SAM 2): пікселі 0 DensifyPointCloud ігнорує, тож фон (земля)
+# не потрапляє в щільну хмару. Маски мають відповідати workspace/dense/images.
+MASK_ARGS=""
+if [ -n "$MASK_PATH" ]; then
+    MASK_PATH="${MASK_PATH#/}"; MASK_PATH="${MASK_PATH%/}"
+    if [ ! -d "$PROJECT_ROOT/$MASK_PATH" ]; then
+        echo "[!] Mask folder not found: $PROJECT_ROOT/$MASK_PATH"
+        exit 1
+    fi
+    echo "[i] Masks: $(ls "$PROJECT_ROOT/$MASK_PATH"/*.mask.png 2>/dev/null | wc -l) in $MASK_PATH for $(ls "$PROJECT_ROOT/workspace/dense/images" | wc -l) images"
+    MASK_ARGS="--mask-path /data/$MASK_PATH --ignore-mask-label 0"
+fi
+
 # Mesh, який іде далі після ReconstructMesh: очищений або сирий.
 MESH_PLY="$MVS/mesh.ply"
 [ "$MESH_CLEANUP" = "1" ] && MESH_PLY="$MVS/mesh_clean.ply"
@@ -82,7 +98,7 @@ docker_run "${DOCKER_GPU_ARGS[@]}" -v "$DOCKER_REPO_ROOT/scripts:/scripts:ro" "$
         --working-folder $MVS \
         --resolution-level $DENSE_RES_LEVEL \
         --min-resolution 800 \
-        --max-resolution 4000
+        --max-resolution 4000 $MASK_ARGS
   else
     echo '[1-2/6] skipped: reusing scene_dense.mvs'
   fi

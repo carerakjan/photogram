@@ -58,7 +58,8 @@ param(
     [switch]$MeshFreeSpace,             # ReconstructMesh --free-space-support: weakly supported surfaces (glossy roof) don't cave in
     [switch]$NoMeshCleanup,             # keep floating fragments (baseline for A/B)
     [double]$CleanMinRatio = 1.0,       # keep components with >= ratio * faces of the largest (1.0 = largest only)
-    [switch]$NoSaveRun,                 # do not copy the result to workspace\runs\ (A/B history)
+    [string]$MaskPath = '',             # folder under the project with <frame>.mask.png (255 = object) for DensifyPointCloud, e.g. workspace\masks
+    [switch]$NoSaveRun,                # do not copy the result to workspace\runs\ (A/B history)
     [string]$RunTag = $env:RUN_TAG,     # label in the run folder name, e.g. object name (kuga, boat1)
 
     [string]$ColmapImage = $(if ($env:COLMAP_IMAGE) { $env:COLMAP_IMAGE } else { 'colmap/colmap:latest' }),
@@ -105,7 +106,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
     $envs = @("USE_GPU=$([int]$UseGpu)", "CAMERA_MODEL=$CameraModel", "MAX_IMAGE_SIZE=$MaxImageSize",
               "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))", "TWO_VIEW_MIN_INLIERS=$TwoViewMinInliers","MIN_NUM_MATCHES=$MinNumMatches", "MAPPER=$Mapper", "PAIR_FILTER=$([int][bool]$PairFilter)", "PAIR_FILTER_MAX_DEG=$PairFilterMaxDeg", "LOOP_CLOSURE=$([int][bool]$LoopClosure)", "SAVE_RUN=$([int](-not $NoSaveRun))", "RUN_TAG=$RunTag", "DENSE_RES_LEVEL=$DenseResLevel",
               "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
-              "OPENMVS_FROM=$OpenMvsFrom", "MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
+              "OPENMVS_FROM=$OpenMvsFrom", "MASK_PATH=$($MaskPath -replace '\\', '/')","MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
               "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
               "MESH_CLEANUP=$([int](-not $NoMeshCleanup))", "CLEAN_MIN_RATIO=$CleanRatioStr",
               "COLMAP_IMAGE=$ColmapImage", "OPENMVS_IMAGE=$OpenMvsImage", "FFMPEG_IMAGE=$FfmpegImage")
@@ -377,7 +378,7 @@ function Write-RunParams([string]$Dest, [string]$Step) {
     if ($Step -eq 'colmap') { $lines += @(
         "colmap:   image=$ColmapImage gpu=$UseGpu camera=$CameraModel max_image_size=$MaxImageSize seq_overlap=$SeqOverlap quadratic_overlap=$([int](-not $NoQuadraticOverlap)) two_view_min_inliers=$TwoViewMinInliers min_num_matches=$MinNumMatches mapper=$Mapper pair_filter=$([int][bool]$PairFilter) pair_filter_max_deg=$PairFilterMaxDeg loop_closure=$([int][bool]$LoopClosure) align_up=$([int](-not $NoAlignUp))") }
     else { $lines += @(
-        "openmvs:  image=$OpenMvsImage from=$OpenMvsFrom dense_res=$DenseResLevel refine_res=$RefineResLevel max_face_area=$MaxFaceArea skip_refine=$([int][bool]$SkipRefine) min_point_dist=$MeshMinPointDistStr free_space=$([int][bool]$MeshFreeSpace) cleanup=$([int](-not $NoMeshCleanup)) clean_min_ratio=$CleanRatioStr") }
+        "openmvs:  image=$OpenMvsImage from=$OpenMvsFrom dense_res=$DenseResLevel refine_res=$RefineResLevel max_face_area=$MaxFaceArea skip_refine=$([int][bool]$SkipRefine) min_point_dist=$MeshMinPointDistStr free_space=$([int][bool]$MeshFreeSpace) cleanup=$([int](-not $NoMeshCleanup)) clean_min_ratio=$CleanRatioStr mask_path=$MaskPath") }
     Set-Content -Path (Join-Path $Dest 'params.txt') -Value $lines -Encoding utf8
 }
 
@@ -456,14 +457,28 @@ function Step-OpenMvs {
     $bin = '/openmvs_build/bin'
     $mvs = '/data/workspace/mvs'
 
+    # Object masks (e.g. SAM 2): pixels with value 0 are ignored by DensifyPointCloud, so the
+    # background (ground) never enters the dense cloud. Masks must match workspace\dense\images.
+    $maskArgs = @()
+    if ($MaskPath) {
+        $maskFull = Join-Path $Root $MaskPath
+        if (-not (Test-Path $maskFull)) { throw "Mask folder not found: $maskFull" }
+        $nMasks = @(Get-ChildItem $maskFull -Filter '*.mask.png').Count
+        $nImages = @(Get-ChildItem (Join-Path $ws 'dense\images') -File).Count
+        Write-Host "[i] Masks: $nMasks in $MaskPath for $nImages images"
+        if ($nMasks -lt $nImages) { Write-Host '[!] Fewer masks than images: frames without a mask are used whole.' }
+        # Build the path first: inside @(...) the comma binds tighter than '+'.
+        $maskInContainer = '/data/' + ($MaskPath.Trim('\', '/') -replace '\\', '/')
+        $maskArgs = @('--mask-path', $maskInContainer, '--ignore-mask-label', '0')
+    }
     if (-not $fromMesh) {
         Banner '[1/6] InterfaceCOLMAP'
         Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/InterfaceCOLMAP", '--input-file', '/data/workspace/dense',
             '--image-folder', '/data/workspace/dense/images', '--working-folder', $mvs, '--output-file', "$mvs/scene.mvs")
         Banner '[2/6] DensifyPointCloud'
-        Invoke-InProject $GpuArgs $OpenMvsImage @("$bin/DensifyPointCloud", '--input-file', "$mvs/scene.mvs",
+        Invoke-InProject $GpuArgs $OpenMvsImage (@("$bin/DensifyPointCloud", '--input-file', "$mvs/scene.mvs",
             '--output-file', "$mvs/scene_dense.mvs", '--working-folder', $mvs,
-            '--resolution-level', "$DenseResLevel", '--min-resolution', '800', '--max-resolution', '4000')
+            '--resolution-level', "$DenseResLevel", '--min-resolution', '800', '--max-resolution', '4000') + $maskArgs)
     } else {
         Banner '[1-2/6] skipped: reusing scene_dense.mvs'
     }

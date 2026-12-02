@@ -121,7 +121,7 @@ write_run_params() {  # $1 = dest, $2 = step
         echo "commit:   $commit$dirty"
         # Лише параметри цього кроку: для openmvs параметри COLMAP лежать у батьківській папці
         [ "$2" = "colmap" ] && echo "colmap:   image=$COLMAP_IMAGE gpu=$USE_GPU camera=${CAMERA_MODEL:-} max_image_size=${MAX_IMAGE_SIZE:-} seq_overlap=${SEQ_OVERLAP:-} quadratic_overlap=${QUADRATIC_OVERLAP:-} two_view_min_inliers=${TWO_VIEW_MIN_INLIERS:-} min_num_matches=${MIN_NUM_MATCHES:-} mapper=${MAPPER:-} pair_filter=${PAIR_FILTER:-} pair_filter_max_deg=${PAIR_FILTER_MAX_DEG:-} loop_closure=${LOOP_CLOSURE:-} align_up=${ALIGN_UP:-}"
-        [ "$2" = "openmvs" ] && echo "openmvs:  image=${OPENMVS_IMAGE:-} from=${OPENMVS_FROM:-} dense_res=${DENSE_RES_LEVEL:-} refine_res=${REFINE_RES_LEVEL:-} max_face_area=${MAX_FACE_AREA:-} skip_refine=${SKIP_REFINE:-} min_point_dist=${MESH_MIN_POINT_DIST:-} free_space=${MESH_FREE_SPACE:-} cleanup=${MESH_CLEANUP:-} clean_min_ratio=${CLEAN_MIN_RATIO:-}"
+        [ "$2" = "openmvs" ] && echo "openmvs:  image=${OPENMVS_IMAGE:-} from=${OPENMVS_FROM:-} dense_res=${DENSE_RES_LEVEL:-} refine_res=${REFINE_RES_LEVEL:-} max_face_area=${MAX_FACE_AREA:-} skip_refine=${SKIP_REFINE:-} min_point_dist=${MESH_MIN_POINT_DIST:-} free_space=${MESH_FREE_SPACE:-} cleanup=${MESH_CLEANUP:-} clean_min_ratio=${CLEAN_MIN_RATIO:-} mask_path=${MASK_PATH:-}"
         true  # останній [ ] && ... не має повертати 1 під set -e
     } > "$1/params.txt"
 }
