@@ -23,6 +23,9 @@ import cv2
 import numpy as np
 
 
+LOST_COVER = 0.08  # a mask smaller than this share of the frame = the tracker probably lost the object
+
+
 def parse_points(s):
     pts, labels = [], []
     for item in s.split(";"):
@@ -119,6 +122,23 @@ def main():
           f"min {cover.min() * 100:.0f}% median {np.median(cover) * 100:.0f}% max {cover.max() * 100:.0f}%")
     low = [os.path.splitext(names[i])[0] for i in np.argsort(cover)[:5]]
     print(f"[sam2] lowest coverage frames: {', '.join(low)}")
+    lost = [os.path.splitext(names[i])[0] for i in range(len(cover)) if cover[i] < LOST_COVER]
+    if lost:
+        print(f"[sam2] WARNING: {len(lost)} frames with mask < {LOST_COVER * 100:.0f}% (object lost?): "
+              f"{lost[0]} .. {lost[-1]} -> re-prompt on the first of them")
+
+    # Record how the masks were made. Appended: a re-prompt pass on some frames adds its own block
+    # (and when its masks are copied into the main folder, append its params.txt there too).
+    with open(os.path.join(a.out, "params.txt"), "a", encoding="utf-8") as fh:
+        fh.write(f"step:     masks\n"
+                 f"date:     {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                 f"command:  {' '.join(sys.argv)}\n"
+                 f"masks:    model={a.model} imgsz={a.imgsz} dilate={a.dilate} prompt_frame={names[0]} "
+                 f"frames={len(names)} ({names[0]}..{names[-1]}) size={w}x{h}\n"
+                 f"points:   {a.points}  (x,y,label; 1 = object, 0 = background; pixels of the prompt frame)\n"
+                 f"coverage: min {cover.min() * 100:.0f}% median {np.median(cover) * 100:.0f}% "
+                 f"max {cover.max() * 100:.0f}%; frames < {LOST_COVER * 100:.0f}%: {len(lost)}"
+                 f"{f' ({lost[0]}..{lost[-1]})' if lost else ''}; time {dt:.0f}s\n\n")
     if sheet:
         cols = 4
         while len(sheet) % cols:

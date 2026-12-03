@@ -200,6 +200,12 @@ function Step-Frames {
         '-vf', "select=not(mod(n\,$f))", '-fps_mode', 'vfr', '-q:v', '2', '/data/input/images/frame_%05d.jpg')
     $n = (Get-ChildItem -Path $outDir -Filter '*.jpg').Count
     Write-Host "[OK] Extracted frames: $n"
+    # Recorded in workspace\frames_params.txt; the next COLMAP run copies it into its run folder.
+    $ws = Join-Path $Root 'workspace'
+    New-Item -ItemType Directory -Force -Path $ws | Out-Null
+    $auto = if ($Factor -le 0) { ' (auto)' } else { '' }
+    Write-RunParams $ws 'frames' 'frames_params.txt' @(
+        "frames:   video=$Video total=$frames factor=$f$auto extracted=$n")
 }
 
 function Step-Colmap {
@@ -361,7 +367,7 @@ function Step-Colmap {
 #   ...\openmvs[_HHmm]\                           model.obj/mtl/jpg, mesh_clean.ply, logs, params.txt
 # OpenMVS goes into the folder of the COLMAP run it was built from (workspace\last_run.txt).
 # ---------------------------------------------------------------------------
-function Write-RunParams([string]$Dest, [string]$Step) {
+function Write-RunParams([string]$Dest, [string]$Step, [string]$FileName = 'params.txt', [string[]]$Extra = @()) {
     $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $commit = (& git -C $RepoRoot rev-parse --short HEAD 2>$null) } finally { $ErrorActionPreference = $prevEap }
     $dirty = ''
@@ -375,11 +381,12 @@ function Write-RunParams([string]$Dest, [string]$Step) {
         "commit:   $commit$dirty"
     )
     # Only this step's parameters: for openmvs the COLMAP ones are in the parent run folder.
-    if ($Step -eq 'colmap') { $lines += @(
+    if ($Step -eq 'frames') { $lines += $Extra }
+    elseif ($Step -eq 'colmap') { $lines += @(
         "colmap:   image=$ColmapImage gpu=$UseGpu camera=$CameraModel max_image_size=$MaxImageSize seq_overlap=$SeqOverlap quadratic_overlap=$([int](-not $NoQuadraticOverlap)) two_view_min_inliers=$TwoViewMinInliers min_num_matches=$MinNumMatches mapper=$Mapper pair_filter=$([int][bool]$PairFilter) pair_filter_max_deg=$PairFilterMaxDeg loop_closure=$([int][bool]$LoopClosure) align_up=$([int](-not $NoAlignUp))") }
     else { $lines += @(
         "openmvs:  image=$OpenMvsImage from=$OpenMvsFrom dense_res=$DenseResLevel refine_res=$RefineResLevel max_face_area=$MaxFaceArea skip_refine=$([int][bool]$SkipRefine) min_point_dist=$MeshMinPointDistStr free_space=$([int][bool]$MeshFreeSpace) cleanup=$([int](-not $NoMeshCleanup)) clean_min_ratio=$CleanRatioStr mask_path=$MaskPath") }
-    Set-Content -Path (Join-Path $Dest 'params.txt') -Value $lines -Encoding utf8
+    Set-Content -Path (Join-Path $Dest $FileName) -Value $lines -Encoding utf8
 }
 
 function Save-ColmapRun {
@@ -397,7 +404,7 @@ function Save-ColmapRun {
     New-Item -ItemType Directory -Force -Path (Join-Path $dest 'dense') | Out-Null
     Copy-Item -Recurse (Join-Path $ws 'sparse') $dest
     Copy-Item -Recurse (Join-Path $ws 'dense\sparse') (Join-Path $dest 'dense')
-    foreach ($f in @('database.db', 'qa_colmap.json', 'pair_filter.json', 'loop_pairs.txt')) {
+    foreach ($f in @('database.db', 'qa_colmap.json', 'pair_filter.json', 'loop_pairs.txt', 'frames_params.txt')) {
         $src = Join-Path $ws $f
         if (Test-Path $src) { Copy-Item $src $dest }
     }
@@ -427,6 +434,11 @@ function Save-OpenMvsRun {
     $clean = Join-Path $ws 'mvs\mesh_clean.ply'
     if (Test-Path $clean) { Copy-Item $clean $dest }
     Get-ChildItem (Join-Path $ws 'mvs') -Filter '*.log' -ErrorAction SilentlyContinue | Copy-Item -Destination $dest
+    # How the masks were made (SAM 2 prompts, re-prompts, coverage): written by sam2_video_masks.py
+    if ($MaskPath) {
+        $mp = Join-Path (Join-Path $Root $MaskPath) 'params.txt'
+        if (Test-Path $mp) { Copy-Item $mp (Join-Path $dest 'masks_params.txt') }
+    }
     Write-RunParams $dest 'openmvs'
     Write-Host "[OK] Run saved: $($dest.Substring($Root.Length + 1))"
 }

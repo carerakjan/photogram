@@ -71,3 +71,8 @@ echo "[*] Taking every $FACTOR-th frame -> $OUTDIR"
 
 RESULT=$(find "$OUTDIR" -maxdepth 1 -name '*.jpg' | wc -l)
 echo "[✓] Extracted frames: $RESULT"
+
+# Параметри нарізки -> workspace/frames_params.txt; наступний прогін COLMAP копіює його у свою папку.
+mkdir -p "$PROJECT_ROOT/workspace"
+write_run_params "$PROJECT_ROOT/workspace" frames frames_params.txt \
+    "frames:   video=$VIDEO total=$FRAMES factor=$FACTOR extracted=$RESULT"

@@ -109,7 +109,7 @@ banner() {
 SAVE_RUN="${SAVE_RUN:-1}"
 RUN_TAG="${RUN_TAG:-}"
 
-write_run_params() {  # $1 = dest, $2 = step
+write_run_params() {  # $1 = dest, $2 = step, $3 = file name (default params.txt), $4 = extra line
     local commit dirty=""
     commit="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     if [ -n "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
@@ -121,9 +121,10 @@ write_run_params() {  # $1 = dest, $2 = step
         echo "commit:   $commit$dirty"
         # Лише параметри цього кроку: для openmvs параметри COLMAP лежать у батьківській папці
         [ "$2" = "colmap" ] && echo "colmap:   image=$COLMAP_IMAGE gpu=$USE_GPU camera=${CAMERA_MODEL:-} max_image_size=${MAX_IMAGE_SIZE:-} seq_overlap=${SEQ_OVERLAP:-} quadratic_overlap=${QUADRATIC_OVERLAP:-} two_view_min_inliers=${TWO_VIEW_MIN_INLIERS:-} min_num_matches=${MIN_NUM_MATCHES:-} mapper=${MAPPER:-} pair_filter=${PAIR_FILTER:-} pair_filter_max_deg=${PAIR_FILTER_MAX_DEG:-} loop_closure=${LOOP_CLOSURE:-} align_up=${ALIGN_UP:-}"
+        [ "$2" = "frames" ] && echo "${4:-}"
         [ "$2" = "openmvs" ] && echo "openmvs:  image=${OPENMVS_IMAGE:-} from=${OPENMVS_FROM:-} dense_res=${DENSE_RES_LEVEL:-} refine_res=${REFINE_RES_LEVEL:-} max_face_area=${MAX_FACE_AREA:-} skip_refine=${SKIP_REFINE:-} min_point_dist=${MESH_MIN_POINT_DIST:-} free_space=${MESH_FREE_SPACE:-} cleanup=${MESH_CLEANUP:-} clean_min_ratio=${CLEAN_MIN_RATIO:-} mask_path=${MASK_PATH:-}"
         true  # останній [ ] && ... не має повертати 1 під set -e
-    } > "$1/params.txt"
+    } > "$1/${3:-params.txt}"
 }
 
 save_colmap_run() {
@@ -140,7 +141,7 @@ save_colmap_run() {
     mkdir -p "$dest/dense"
     cp -r "$ws/sparse" "$dest/"
     cp -r "$ws/dense/sparse" "$dest/dense/"
-    for f in database.db qa_colmap.json pair_filter.json loop_pairs.txt; do
+    for f in database.db qa_colmap.json pair_filter.json loop_pairs.txt frames_params.txt; do
         [ -f "$ws/$f" ] && cp "$ws/$f" "$dest/"
     done
     write_run_params "$dest" colmap
@@ -162,6 +163,8 @@ save_openmvs_run() {
     cp -r "$ws/output" "$dest/"
     [ -f "$ws/mvs/mesh_clean.ply" ] && cp "$ws/mvs/mesh_clean.ply" "$dest/"
     cp "$ws"/mvs/*.log "$dest/" 2>/dev/null || true
+    # як робилися маски (підказки SAM 2, повторні підказки, покриття): пише sam2_video_masks.py
+    [ -n "${MASK_PATH:-}" ] && [ -f "$PROJECT_ROOT/$MASK_PATH/params.txt" ] && cp "$PROJECT_ROOT/$MASK_PATH/params.txt" "$dest/masks_params.txt"
     write_run_params "$dest" openmvs
     echo "[✓] Run saved: ${dest#$PROJECT_ROOT/}"
 }
