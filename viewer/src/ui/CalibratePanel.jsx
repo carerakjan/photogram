@@ -1,16 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { Paper, Group, Button, Text, Select, NumberInput, Table, Badge } from "@mantine/core";
+import { Paper, Group, Button, Text, Select, NumberInput, Table, Badge, SegmentedControl } from "@mantine/core";
 
 import viewerCore, { viewerEvents } from "../viewer/viewerCore";
 
 /**
- * Scale calibration from a rectangle of known size: click its 4 corners on the model.
- * The panel shows how well the clicked rectangle matches the reference (sides, angles,
- * aspect ratio, flatness) and the resulting scale uncertainty before Apply.
+ * Scale calibration from a rectangle of known size.
+ *  - Edges (default): 2+ clicks on each straight side; corners = intersections of the fitted
+ *    lines, so rounded / chipped / blurred corners do not bias the scale.
+ *  - Corners: the 4 corners.
+ * The panel shows how well the clicks match the reference and the scale uncertainty before Apply.
  */
 const PRESETS = [
     { value: "ua_plate", label: "UA licence plate 520 × 112 mm", w: 520, h: 112 },
     { value: "eu_plate", label: "EU licence plate 520 × 110 mm", w: 520, h: 110 },
+    { value: "us_plate", label: "US licence plate 305 × 152 mm (12 × 6 in)", w: 305, h: 152 },
     { value: "a4", label: "A4 sheet 297 × 210 mm", w: 297, h: 210 },
     { value: "custom", label: "Custom size…" }
 ];
@@ -58,14 +61,21 @@ export function CalibratePanel() {
     const r = state.result;
     const q = quality(r?.scaleUncPct);
     const f1 = (x) => (x == null ? "—" : x.toFixed(1));
+    const edges = (state.mode || "edges") === "edges";
+    const sc = state.sideCounts;
 
     return (
         <Paper shadow="md" p="sm" radius="md" withBorder
             style={{ position: "fixed", top: 72, right: 16, width: 320, zIndex: 300 }}>
             <Text size="sm" fw={600}>Calibrate by rectangle</Text>
+            <SegmentedControl size="xs" fullWidth my={6}
+                value={edges ? "edges" : "corners"}
+                onChange={(m) => viewerCore.calibSetMode(m)}
+                data={[{ value: "edges", label: "By edges" }, { value: "corners", label: "By corners" }]} />
             <Text size="xs" c="dimmed" mb={6}>
-                Click the 4 corners of the reference (any order). Zoom in and click the
-                corners of the plate itself, not its frame. Drag still orbits.
+                {edges
+                    ? "Click 2–3 points on the straight part of EACH side (any order), away from the corners and from damaged spots. Dots are coloured by the side they were assigned to. Drag still orbits."
+                    : "Click the 4 corners of the reference (any order). Zoom in and click the corners of the plate itself, not its frame. Drag still orbits."}
             </Text>
 
             <Select size="xs" data={PRESETS.map(({ value, label }) => ({ value, label }))}
@@ -78,7 +88,15 @@ export function CalibratePanel() {
             )}
 
             <Group justify="space-between" mb={4}>
-                <Text size="xs">Corners: <b>{state.count} / 4</b></Text>
+                {edges ? (
+                    <Text size="xs">
+                        Points: <b>{state.count}</b>
+                        {sc ? ` (per side ${sc.join(" / ")})` : state.count < 8 ? " — need 2+ on each side (8+)" : ""}
+                        {sc && sc.some(x => x < 2) && <Text span c="red" size="xs"> — a side has &lt; 2</Text>}
+                    </Text>
+                ) : (
+                    <Text size="xs">Corners: <b>{state.count} / 4</b></Text>
+                )}
                 {q && <Badge size="sm" color={q.color} variant="light">{q.text}</Badge>}
             </Group>
 
@@ -87,17 +105,40 @@ export function CalibratePanel() {
                     <Table withRowBorders={false} verticalSpacing={1} fz="xs" mb={6}>
                         <Table.Tbody>
                             <Table.Tr>
+                                <Table.Td>Reference used, mm</Table.Td>
+                                <Table.Td ta="right">{state.ref ? `${state.ref.long} × ${state.ref.short}` : "—"}</Table.Td>
+                            </Table.Tr>
+                            <Table.Tr>
                                 <Table.Td>Sides, mm</Table.Td>
                                 <Table.Td ta="right">{r.sidesMM.map(f1).join(" / ")}</Table.Td>
                             </Table.Tr>
-                            <Table.Tr>
-                                <Table.Td>Side mismatch (RMS)</Table.Td>
-                                <Table.Td ta="right">{f1(r.rmsMM)} mm</Table.Td>
-                            </Table.Tr>
-                            <Table.Tr>
-                                <Table.Td>Corner angles</Table.Td>
-                                <Table.Td ta="right">max {f1(r.maxAngleErr)}° off 90°</Table.Td>
-                            </Table.Tr>
+                            {r.mode === "edges" ? (
+                                <>
+                                    <Table.Tr>
+                                        <Table.Td>Clicks off the edges</Table.Td>
+                                        <Table.Td ta="right">RMS {f1(r.lineRmsMM)} / max {f1(r.lineMaxMM)} mm</Table.Td>
+                                    </Table.Tr>
+                                    <Table.Tr>
+                                        <Table.Td>From click scatter</Table.Td>
+                                        <Table.Td ta="right">±{r.statPct.toFixed(2)}%</Table.Td>
+                                    </Table.Tr>
+                                    <Table.Tr>
+                                        <Table.Td>Long vs short side disagree</Table.Td>
+                                        <Table.Td ta="right">±{r.aspectPct.toFixed(2)}%</Table.Td>
+                                    </Table.Tr>
+                                </>
+                            ) : (
+                                <>
+                                    <Table.Tr>
+                                        <Table.Td>Side mismatch (RMS)</Table.Td>
+                                        <Table.Td ta="right">{f1(r.rmsMM)} mm</Table.Td>
+                                    </Table.Tr>
+                                    <Table.Tr>
+                                        <Table.Td>Corner angles</Table.Td>
+                                        <Table.Td ta="right">max {f1(r.maxAngleErr)}° off 90°</Table.Td>
+                                    </Table.Tr>
+                                </>
+                            )}
                             <Table.Tr>
                                 <Table.Td>Aspect ratio</Table.Td>
                                 <Table.Td ta="right">{r.aspectModel.toFixed(2)} vs {r.aspectRef.toFixed(2)} ({r.aspectErrPct >= 0 ? "+" : ""}{f1(r.aspectErrPct)}%)</Table.Td>

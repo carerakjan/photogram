@@ -75,6 +75,7 @@ import {
     stopRectCalibration,
     isRectCalibrationActive,
     setRectReference,
+    setRectMode,
     undoRectPoint,
     resetRectPoints,
     applyRectCalibration
@@ -226,6 +227,7 @@ const viewerCore = {
     // Rectangle calibration panel (events calib:open / calib:update / calib:close).
     calibRectStart() {
         startRectCalibration(info => viewerEvents.emit("calib:update", info));
+        setRectMode("edges");
         setRectReference(520, 112);
         viewerEvents.emit("calib:open");
         // re-emit the initial state after the panel subscribed
@@ -234,6 +236,10 @@ const viewerCore = {
 
     calibSetReference(w, h) {
         setRectReference(w, h);
+    },
+
+    calibSetMode(mode) {
+        setRectMode(mode);
     },
 
     calibUndoPoint() {
