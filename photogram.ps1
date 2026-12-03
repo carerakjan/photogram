@@ -47,6 +47,9 @@ param(
     [switch]$PairFilter,                # drop long-range pairs that disagree with neighbour-pair orientations (needs Node.js)
     [int]$PairFilterMaxDeg = 30,
     [switch]$LoopClosure,               # second pass: match orbit-to-orbit pairs found from first-pass poses, filter, re-map
+    [ValidateSet('short', 'firstpass')]
+    [string]$LoopRef = 'short',         # loop-pair filter reference: short = neighbour-chain rotation averaging (old);
+                                        # firstpass = first-pass mapper poses (no chain drift on long videos)
     [switch]$NoAlignUp,                 # keep COLMAP's arbitrary orientation (default: up = +Y from camera orientation)
     [int]$DenseResLevel = 1,
     [int]$RefineResLevel = 2,
@@ -104,7 +107,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
         exit $LASTEXITCODE
     }
     $envs = @("USE_GPU=$([int]$UseGpu)", "CAMERA_MODEL=$CameraModel", "MAX_IMAGE_SIZE=$MaxImageSize",
-              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))", "TWO_VIEW_MIN_INLIERS=$TwoViewMinInliers","MIN_NUM_MATCHES=$MinNumMatches", "MAPPER=$Mapper", "PAIR_FILTER=$([int][bool]$PairFilter)", "PAIR_FILTER_MAX_DEG=$PairFilterMaxDeg", "LOOP_CLOSURE=$([int][bool]$LoopClosure)", "SAVE_RUN=$([int](-not $NoSaveRun))", "RUN_TAG=$RunTag", "DENSE_RES_LEVEL=$DenseResLevel",
+              "SEQ_OVERLAP=$SeqOverlap", "ALIGN_UP=$([int](-not $NoAlignUp))","QUADRATIC_OVERLAP=$([int](-not $NoQuadraticOverlap))", "TWO_VIEW_MIN_INLIERS=$TwoViewMinInliers","MIN_NUM_MATCHES=$MinNumMatches", "MAPPER=$Mapper", "PAIR_FILTER=$([int][bool]$PairFilter)", "PAIR_FILTER_MAX_DEG=$PairFilterMaxDeg", "LOOP_CLOSURE=$([int][bool]$LoopClosure)", "LOOP_REF=$LoopRef", "SAVE_RUN=$([int](-not $NoSaveRun))", "RUN_TAG=$RunTag", "DENSE_RES_LEVEL=$DenseResLevel",
               "REFINE_RES_LEVEL=$RefineResLevel", "MAX_FACE_AREA=$MaxFaceArea", "SKIP_REFINE=$([int][bool]$SkipRefine)",
               "OPENMVS_FROM=$OpenMvsFrom", "MASK_PATH=$($MaskPath -replace '\\', '/')","MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
               "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
@@ -234,7 +237,8 @@ function Step-Colmap {
     $g = [string][int]$UseGpu
 
     foreach ($p in @('database.db', 'database.db-shm', 'database.db-wal', 'sparse', 'sparse_up', 'dense',
-                     'pair_filter', 'pair_filter.json', 'qa_colmap.json', 'loop_pairs.txt', 'last_run.txt')) {
+                     'pair_filter', 'pair_filter.json', 'qa_colmap.json', 'loop_pairs.txt', 'last_run.txt',
+                     'sparse_firstpass')) {
         $full = Join-Path $ws $p
         if (Test-Path $full) { Remove-Item -Recurse -Force $full }
     }
@@ -264,9 +268,15 @@ function Step-Colmap {
     }
     # Long-range pairs must agree with orientations averaged over neighbour pairs only;
     # symmetric look-alikes (front/rear) disagree by ~90-180 deg and are removed.
-    function Invoke-PairFilter {
+    function Invoke-PairFilter([string]$RefModel = '') {
         if (-not $hasNode) { Write-Host '[!] Node.js not found: pair filter skipped'; return }
         $pfJs = Join-Path $qaDir 'pair_filter.js'
+        if ($RefModel) {
+            # Reference = orientations of an existing model (first pass), no rotation averaging.
+            Write-Host "[*] Pair filter reference: $RefModel"
+            Invoke-NodeQa @($pfJs, 'apply', (Join-Path $ws 'database.db'), $RefModel, "$SeqOverlap", "$PairFilterMaxDeg")
+            return
+        }
         $pf = Join-Path $ws 'pair_filter'
         New-Item -ItemType Directory -Force -Path (Join-Path $pf 'rot') | Out-Null
         Invoke-NodeQa @($pfJs, 'strip', (Join-Path $ws 'database.db'), (Join-Path $pf 'short.db'), "$SeqOverlap")
@@ -318,7 +328,14 @@ function Step-Colmap {
                     '--match_list_path', '/data/workspace/loop_pairs.txt', '--match_type', 'pairs',
                     '--TwoViewGeometry.min_num_inliers', "$TwoViewMinInliers",
                     '--TwoViewGeometry.compute_relative_pose', '1', "--$fm.use_gpu", $g)
-                Invoke-PairFilter
+                if ($LoopRef -eq 'firstpass') {
+                    # Keep the first pass (the mapper clears workspace\sparse); it is the filter reference
+                    # and is saved with the run for comparison.
+                    $fp = Join-Path $ws 'sparse_firstpass'
+                    if (Test-Path $fp) { Remove-Item -Recurse -Force $fp }
+                    Copy-Item -Recurse $best.FullName $fp
+                    Invoke-PairFilter $fp
+                } else { Invoke-PairFilter }
                 $best = Invoke-Mapper '[3c] second pass:'
             } else { Write-Host '[i] No loop candidates (orbits do not overlap); keeping the first pass.' }
         } else { Write-Host '[!] Node.js not found: loop closure skipped' }
@@ -383,7 +400,7 @@ function Write-RunParams([string]$Dest, [string]$Step, [string]$FileName = 'para
     # Only this step's parameters: for openmvs the COLMAP ones are in the parent run folder.
     if ($Step -eq 'frames') { $lines += $Extra }
     elseif ($Step -eq 'colmap') { $lines += @(
-        "colmap:   image=$ColmapImage gpu=$UseGpu camera=$CameraModel max_image_size=$MaxImageSize seq_overlap=$SeqOverlap quadratic_overlap=$([int](-not $NoQuadraticOverlap)) two_view_min_inliers=$TwoViewMinInliers min_num_matches=$MinNumMatches mapper=$Mapper pair_filter=$([int][bool]$PairFilter) pair_filter_max_deg=$PairFilterMaxDeg loop_closure=$([int][bool]$LoopClosure) align_up=$([int](-not $NoAlignUp))") }
+        "colmap:   image=$ColmapImage gpu=$UseGpu camera=$CameraModel max_image_size=$MaxImageSize seq_overlap=$SeqOverlap quadratic_overlap=$([int](-not $NoQuadraticOverlap)) two_view_min_inliers=$TwoViewMinInliers min_num_matches=$MinNumMatches mapper=$Mapper pair_filter=$([int][bool]$PairFilter) pair_filter_max_deg=$PairFilterMaxDeg loop_closure=$([int][bool]$LoopClosure) loop_ref=$LoopRef align_up=$([int](-not $NoAlignUp))") }
     else { $lines += @(
         "openmvs:  image=$OpenMvsImage from=$OpenMvsFrom dense_res=$DenseResLevel refine_res=$RefineResLevel max_face_area=$MaxFaceArea skip_refine=$([int][bool]$SkipRefine) min_point_dist=$MeshMinPointDistStr free_space=$([int][bool]$MeshFreeSpace) cleanup=$([int](-not $NoMeshCleanup)) clean_min_ratio=$CleanRatioStr mask_path=$MaskPath") }
     Set-Content -Path (Join-Path $Dest $FileName) -Value $lines -Encoding utf8
@@ -396,6 +413,7 @@ function Save-ColmapRun {
     if ($NoQuadraticOverlap) { $tags += 'noquad' }
     if ($PairFilter) { $tags += 'pf' }
     if ($LoopClosure) { $tags += 'loop' }
+    if ($LoopClosure -and $LoopRef -eq 'firstpass') { $tags += 'lrfp' }
     if ($TwoViewMinInliers -ne 15) { $tags += "inl$TwoViewMinInliers" }
     if ($NoAlignUp) { $tags += 'noup' }
     if ($RunTag) { $tags += ($RunTag -replace '[^\w\-]', '_') }
@@ -404,6 +422,8 @@ function Save-ColmapRun {
     New-Item -ItemType Directory -Force -Path (Join-Path $dest 'dense') | Out-Null
     Copy-Item -Recurse (Join-Path $ws 'sparse') $dest
     Copy-Item -Recurse (Join-Path $ws 'dense\sparse') (Join-Path $dest 'dense')
+    $fp = Join-Path $ws 'sparse_firstpass'   # -LoopRef firstpass: the first pass used as filter reference
+    if (Test-Path $fp) { Copy-Item -Recurse $fp $dest }
     foreach ($f in @('database.db', 'qa_colmap.json', 'pair_filter.json', 'loop_pairs.txt', 'frames_params.txt')) {
         $src = Join-Path $ws $f
         if (Test-Path $src) { Copy-Item $src $dest }

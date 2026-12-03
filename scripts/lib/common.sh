@@ -120,7 +120,7 @@ write_run_params() {  # $1 = dest, $2 = step, $3 = file name (default params.txt
         echo "date:     $(date '+%Y-%m-%d %H:%M:%S')"
         echo "commit:   $commit$dirty"
         # Лише параметри цього кроку: для openmvs параметри COLMAP лежать у батьківській папці
-        [ "$2" = "colmap" ] && echo "colmap:   image=$COLMAP_IMAGE gpu=$USE_GPU camera=${CAMERA_MODEL:-} max_image_size=${MAX_IMAGE_SIZE:-} seq_overlap=${SEQ_OVERLAP:-} quadratic_overlap=${QUADRATIC_OVERLAP:-} two_view_min_inliers=${TWO_VIEW_MIN_INLIERS:-} min_num_matches=${MIN_NUM_MATCHES:-} mapper=${MAPPER:-} pair_filter=${PAIR_FILTER:-} pair_filter_max_deg=${PAIR_FILTER_MAX_DEG:-} loop_closure=${LOOP_CLOSURE:-} align_up=${ALIGN_UP:-}"
+        [ "$2" = "colmap" ] && echo "colmap:   image=$COLMAP_IMAGE gpu=$USE_GPU camera=${CAMERA_MODEL:-} max_image_size=${MAX_IMAGE_SIZE:-} seq_overlap=${SEQ_OVERLAP:-} quadratic_overlap=${QUADRATIC_OVERLAP:-} two_view_min_inliers=${TWO_VIEW_MIN_INLIERS:-} min_num_matches=${MIN_NUM_MATCHES:-} mapper=${MAPPER:-} pair_filter=${PAIR_FILTER:-} pair_filter_max_deg=${PAIR_FILTER_MAX_DEG:-} loop_closure=${LOOP_CLOSURE:-} loop_ref=${LOOP_REF:-short} align_up=${ALIGN_UP:-}"
         [ "$2" = "frames" ] && echo "${4:-}"
         [ "$2" = "openmvs" ] && echo "openmvs:  image=${OPENMVS_IMAGE:-} from=${OPENMVS_FROM:-} dense_res=${DENSE_RES_LEVEL:-} refine_res=${REFINE_RES_LEVEL:-} max_face_area=${MAX_FACE_AREA:-} skip_refine=${SKIP_REFINE:-} min_point_dist=${MESH_MIN_POINT_DIST:-} free_space=${MESH_FREE_SPACE:-} cleanup=${MESH_CLEANUP:-} clean_min_ratio=${CLEAN_MIN_RATIO:-} mask_path=${MASK_PATH:-}"
         true  # останній [ ] && ... не має повертати 1 під set -e
@@ -133,6 +133,7 @@ save_colmap_run() {
     [ "${QUADRATIC_OVERLAP:-1}" = "0" ] && tags="${tags}_noquad"
     [ "${PAIR_FILTER:-0}" = "1" ] && tags="${tags}_pf"
     [ "${LOOP_CLOSURE:-0}" = "1" ] && tags="${tags}_loop"
+    [ "${LOOP_CLOSURE:-0}" = "1" ] && [ "${LOOP_REF:-short}" = "firstpass" ] && tags="${tags}_lrfp"
     [ "${TWO_VIEW_MIN_INLIERS:-15}" != "15" ] && tags="${tags}_inl${TWO_VIEW_MIN_INLIERS}"
     [ "${ALIGN_UP:-1}" = "0" ] && tags="${tags}_noup"
     [ -n "$RUN_TAG" ] && tags="${tags}_$(printf "%s" "$RUN_TAG" | tr -c 'A-Za-z0-9_-' '_')"
@@ -141,6 +142,7 @@ save_colmap_run() {
     mkdir -p "$dest/dense"
     cp -r "$ws/sparse" "$dest/"
     cp -r "$ws/dense/sparse" "$dest/dense/"
+    [ -d "$ws/sparse_firstpass" ] && cp -r "$ws/sparse_firstpass" "$dest/"
     for f in database.db qa_colmap.json pair_filter.json loop_pairs.txt frames_params.txt; do
         [ -f "$ws/$f" ] && cp "$ws/$f" "$dest/"
     done

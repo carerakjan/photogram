@@ -31,6 +31,9 @@ set -euo pipefail
 #    LOOP_CLOSURE=0         1 = другий прохід: пари між колами зйомки, знайдені за позами
 #                           першого проходу, матчаться, фільтруються (як PAIR_FILTER), і
 #                           mapper запускається ще раз. Краще з QUADRATIC_OVERLAP=0
+#    LOOP_REF=short         еталон фільтра пар петлі: short = орієнтації з ланцюжка сусідніх пар
+#                           (стара поведінка; на довгих відео дрейфує на 30-40 град), firstpass =
+#                           пози першого проходу mapper (зберігаються в sparse_firstpass/)
 #    ALIGN_UP=1            повернути модель так, щоб «верх» (за орієнтацією кадрів)
 #                           був +Y; лише поворот, на розміри не впливає. 0 = як є
 ############################################################
@@ -46,6 +49,8 @@ MAPPER="${MAPPER:-incremental}"
 PAIR_FILTER="${PAIR_FILTER:-0}"
 PAIR_FILTER_MAX_DEG="${PAIR_FILTER_MAX_DEG:-30}"
 LOOP_CLOSURE="${LOOP_CLOSURE:-0}"
+LOOP_REF="${LOOP_REF:-short}"   # еталон фільтра пар петлі: short (ланцюжок сусідів) | firstpass (пози першого проходу)
+case "$LOOP_REF" in short|firstpass) ;; *) echo "[!] LOOP_REF must be short or firstpass"; exit 1 ;; esac
 REL_POSE=0
 if [ "$PAIR_FILTER" = "1" ] || [ "$LOOP_CLOSURE" = "1" ]; then REL_POSE=1; fi
 case "$MAPPER" in
@@ -108,7 +113,7 @@ if [ "$USE_GPU" = "1" ]; then
 fi
 
 banner "Cleaning previous COLMAP results"
-rm -rf "$WS/database.db" "$WS/database.db-shm" "$WS/database.db-wal" "$WS/sparse" "$WS/sparse_up" "$WS/dense" "$WS/pair_filter" "$WS/pair_filter.json" "$WS/qa_colmap.json" "$WS/loop_pairs.txt" "$WS/last_run.txt"
+rm -rf "$WS/database.db" "$WS/database.db-shm" "$WS/database.db-wal" "$WS/sparse" "$WS/sparse_up" "$WS/dense" "$WS/pair_filter" "$WS/pair_filter.json" "$WS/qa_colmap.json" "$WS/loop_pairs.txt" "$WS/last_run.txt" "$WS/sparse_firstpass"
 mkdir -p "$WS/sparse"
 
 ############################################################
@@ -145,9 +150,15 @@ colmap_run sequential_matcher \
 
 # Фільтр далеких пар: орієнтації кадрів з сусідніх пар (rotation_averager),
 # далека пара має з ними узгоджуватись (інакше це «двійник»: перед/зад, симетрія)
-run_pair_filter() {
+run_pair_filter() {  # $1 (необов'язково) = модель-еталон замість rotation_averager
     if ! command -v node >/dev/null 2>&1; then
         echo "[!] Node.js not found: pair filter skipped"
+        return 0
+    fi
+    if [ -n "${1:-}" ]; then
+        echo "[*] Pair filter reference: $1"
+        node --no-warnings "$PROJECT_ROOT/scripts/qa/pair_filter.js" apply \
+            "$WS/database.db" "$1" "$SEQ_OVERLAP" "$PAIR_FILTER_MAX_DEG"
         return 0
     fi
     local PF="$WS/pair_filter"
@@ -238,7 +249,14 @@ if [ "$LOOP_CLOSURE" = "1" ]; then
                 --$FM.use_gpu "$USE_GPU" \
                 --$FM.gpu_index "$GPU_INDEX" \
                 --$FM.num_threads "$NUM_THREADS"
-            run_pair_filter
+            if [ "$LOOP_REF" = "firstpass" ]; then
+                # перший прохід = еталон (mapper очистить sparse/), зберігається з прогоном
+                rm -rf "$WS/sparse_firstpass"
+                cp -r "$WS/sparse/$best" "$WS/sparse_firstpass"
+                run_pair_filter "$WS/sparse_firstpass"
+            else
+                run_pair_filter
+            fi
             run_mapper "[3c] second pass:"
             pick_best_model
         else

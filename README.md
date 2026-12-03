@@ -143,6 +143,7 @@ bash scripts/4_run_openmvs.sh
 | `PAIR_FILTER` | `-PairFilter` | `0` | перевіряє далекі пари проти орієнтацій, усереднених лише за сусідніми кадрами, і видаляє хибні (симетрія перед/зад). Потрібен Node.js |
 | `PAIR_FILTER_MAX_DEG` | `-PairFilterMaxDeg` | `30` | допуск розбіжності повороту для далекої пари, градуси |
 | `LOOP_CLOSURE` | `-LoopClosure` | `0` | другий прохід: пари між колами зйомки, знайдені за позами першого проходу, матчаться, фільтруються (як `PAIR_FILTER`), і mapper запускається ще раз. Краще з `-NoQuadraticOverlap`. Потрібен Node.js |
+| `LOOP_REF` | `-LoopRef` | `short` | еталон фільтра пар петлі: `short` = орієнтації з ланцюжка сусідніх пар (на довгих відео дрейфує на 30–40° і відкидає справжні пари); `firstpass` = пози першого проходу mapper (зберігаються в прогоні як `sparse_firstpass`) |
 | `MASK_PATH` | `-MaskPath` | — | тека з масками об'єкта `<кадр>.mask.png` (255 = об'єкт) для DensifyPointCloud, напр. `workspace\masks` від `scripts/masks/sam2_video_masks.py`; фон (земля) не потрапляє в хмару |
 | `SAVE_RUN` | `-NoSaveRun` | `1` | копіювати результат кожного кроку в `workspace/runs/<дата-час>_colmap_<прапорці>/` (OpenMVS у підпапку `openmvs/` того прогону COLMAP), з `params.txt` і QA; ~0,6 GB на COLMAP, ~0,3 GB на OpenMVS |
 | `RUN_TAG` | `-RunTag` | — | мітка в назві папки прогону, напр. назва об'єкта (`kuga`, `boat1`) |
