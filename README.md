@@ -188,22 +188,48 @@ MASK_PATH=workspace/masks bash scripts/4_run_openmvs.sh
 
 ## ⚙️ Параметри
 
+Параметри передаються кроку, якого стосуються. У PowerShell — прапорцем після назви кроку
+(`.\photogram.ps1 colmap -Mapper global`), у bash — змінною оточення перед скриптом
+(`MAPPER=global bash scripts/2_run_colmap.sh`). `.\photogram.ps1 all` / `run_all.sh` приймає параметри всіх кроків.
+
+| Крок | PowerShell | bash | Контейнер / утиліта |
+|---|---|---|---|
+| кадри | `.\photogram.ps1 frames <відео>` | `scripts/1_extract_frames.sh <відео>` | ffmpeg / ffprobe (хост або `FFMPEG_IMAGE`) |
+| COLMAP | `.\photogram.ps1 colmap` | `scripts/2_run_colmap.sh` | `colmap/colmap` (`COLMAP_IMAGE`) + Node.js на хості (QA, фільтр пар, петля) |
+| маски | `docker run … sam2_video_masks.py` (див. крок 4) | те саме | `ultralytics/ultralytics` |
+| OpenMVS | `.\photogram.ps1 openmvs` | `scripts/4_run_openmvs.sh` | `openmvs:cuda` / `openmvs:stable` (`OPENMVS_IMAGE`) |
+
+### Кадри — `frames` / `1_extract_frames.sh`
+
 | bash (змінна) | PowerShell | За замовч. | Опис |
 |---|---|---|---|
-| `USE_GPU` | `-Cpu` | `1` | GPU для SIFT, матчингу і bundle adjustment |
+| `FACTOR` | `-Factor` | авто | брати кожен N-й кадр. Авто розраховане на короткі відео (>2000 кадрів → 10); для довгих задавайте так, щоб вийшло ~300–400 кадрів (250 с 4K → 20, 380 с → 30) |
+| `FFMPEG_IMAGE` | `-FfmpegImage` | `jrottenberg/ffmpeg:9.1-ubuntu2404` | образ ffmpeg, якщо його немає на хості |
+
+### COLMAP — `colmap` / `2_run_colmap.sh`
+
+| bash (змінна) | PowerShell | За замовч. | Опис |
+|---|---|---|---|
+| `USE_GPU` | `-Cpu` | `1` | GPU для SIFT, матчингу і bundle adjustment (`-Cpu` вимикає; діє і на OpenMVS) |
+| `COLMAP_IMAGE` | `-ColmapImage` | `colmap/colmap:latest` | можна закріпити версію, напр. `colmap/colmap:20261109.9263` |
 | `CAMERA_MODEL` | `-CameraModel` | `OPENCV` | модель камери (з дисторсією; далі андисторсія) |
 | `MAX_IMAGE_SIZE` | `-MaxImageSize` | `4096` | макс. сторона кадру для SIFT |
-| `FACTOR` | `-Factor` | авто | брати кожен N-й кадр. Авто розраховане на короткі відео (>2000 кадрів → 10); для довгих задавайте так, щоб вийшло ~300–400 кадрів (250 с 4K → 20, 380 с → 30) |
 | `SEQ_OVERLAP` | `-SeqOverlap` | `15` | скільки сусідніх кадрів матчити |
 | `QUADRATIC_OVERLAP` | `-NoQuadraticOverlap` | `1` | ще й кадри з розривом 16, 32, 64…; вимкнути для симетричних об'єктів (перед/зад авто з однаковим номером дають хибні пари) |
 | `TWO_VIEW_MIN_INLIERS` | `-TwoViewMinInliers` | `15` | мінімум інлаєрів для пари кадрів. На авто 100 відсіяв і слабкі справжні пари: модель розпалась на 3 частини. Залишаємо 15 |
 | `MIN_NUM_MATCHES` | `-MinNumMatches` | `15` | мінімум матчів для пари в mapper |
 | `MAPPER` | `-Mapper` | `incremental` | `global` = глобальний SfM (усереднення поворотів, усі пози разом), краще зводить кола зйомки. Bundle adjustment у ньому йде на CPU (Ceres в образі без CUDA) |
 | `PAIR_FILTER` | `-PairFilter` | `0` | перевіряє далекі пари проти орієнтацій, усереднених лише за сусідніми кадрами, і видаляє хибні (симетрія перед/зад). Потрібен Node.js |
-| `PAIR_FILTER_MAX_DEG` | `-PairFilterMaxDeg` | `30` | допуск розбіжності повороту для далекої пари, градуси |
+| `PAIR_FILTER_MAX_DEG` | `-PairFilterMaxDeg` | `30` | допуск розбіжності повороту для далекої пари, градуси (і для фільтра пар петлі) |
 | `LOOP_CLOSURE` | `-LoopClosure` | `0` | другий прохід: пари між колами зйомки, знайдені за позами першого проходу, матчаться, фільтруються, і mapper запускається ще раз. Краще з `-NoQuadraticOverlap`. Потрібен Node.js |
 | `LOOP_REF` | `-LoopRef` | `short` | еталон фільтра пар петлі: `short` = орієнтації з ланцюжка сусідніх пар (на довгих відео дрейфує на 30–40° і відкидає справжні пари); `firstpass` = пози першого проходу mapper (зберігаються в прогоні як `sparse_firstpass`) |
 | `ALIGN_UP` | `-NoAlignUp` | `1` | повернути модель «верхом» на +Y за орієнтацією кадрів (`model_orientation_aligner` + поворот); лише поворот, розміри не змінюються |
+
+### OpenMVS — `openmvs` / `4_run_openmvs.sh`
+
+| bash (змінна) | PowerShell | За замовч. | Опис |
+|---|---|---|---|
+| `OPENMVS_IMAGE` | `-OpenMvsImage` | `openmvs:cuda` (`openmvs:stable` з `-Cpu`) | CUDA-збірка рахує DensifyPointCloud на GPU; `openmvs:stable` — лише CPU |
 | `MASK_PATH` | `-MaskPath` | — | тека з масками об'єкта `<кадр>.mask.png` (255 = об'єкт) для DensifyPointCloud, напр. `workspace\masks`; фон (земля) не потрапляє в хмару |
 | `DENSE_RES_LEVEL` | `-DenseResLevel` | `1` | DensifyPointCloud `--resolution-level`. Для 4K ставте `2`: на `1` фільтрація карт глибини не вміщається в 11 ГБ RAM |
 | `REFINE_RES_LEVEL` | `-RefineResLevel` | `2` | RefineMesh `--resolution-level`. Для 4K `3` (та сама робоча роздільність, що 1/2 на 1080p) |
@@ -214,12 +240,28 @@ MASK_PATH=workspace/masks bash scripts/4_run_openmvs.sh
 | `MESH_FREE_SPACE` | `-MeshFreeSpace` | `0` | ReconstructMesh `--free-space-support`: слабко представлені поверхні (глянцевий дах) не «провалюються»; більше RAM |
 | `MESH_CLEANUP` | `-NoMeshCleanup` | `1` | лишати лише найбільшу компоненту mesh (прибирає «літаючі» фрагменти фону); `0` = базова лінія для A/B |
 | `CLEAN_MIN_RATIO` | `-CleanMinRatio` | `1.0` | лишати ще й компоненти з ≥ ratio × граней найбільшої (напр. `0.2`) |
-| `SAVE_RUN` | `-NoSaveRun` | `1` | копіювати результат кожного кроку в `workspace/runs/` (див. «Архів прогонів») |
+
+### Спільні (COLMAP і OpenMVS)
+
+| bash (змінна) | PowerShell | За замовч. | Опис |
+|---|---|---|---|
+| `SAVE_RUN` | `-NoSaveRun` | `1` | копіювати результат кроку в `workspace/runs/` (див. «Архів прогонів») |
 | `RUN_TAG` | `-RunTag` | — | мітка в назві папки прогону, напр. назва об'єкта (`kuga`, `truck`) |
-| `COLMAP_IMAGE` | `-ColmapImage` | `colmap/colmap:latest` | можна закріпити версію, напр. `colmap/colmap:20261109.9263` |
-| `OPENMVS_IMAGE` | `-OpenMvsImage` | `openmvs:cuda` (`openmvs:stable` з `-Cpu`) | CUDA-збірка рахує DensifyPointCloud на GPU; `openmvs:stable` — лише CPU |
-| `FFMPEG_IMAGE` | `-FfmpegImage` | `jrottenberg/ffmpeg:9.1-ubuntu2404` | |
-| `PROJECT_DIR` | `-ProjectDir` | порожньо | тека з даними, якщо вона окремо від коду |
+| `PROJECT_DIR` | `-ProjectDir` | порожньо | тека з даними, якщо вона окремо від коду (усі кроки) |
+
+### Маски SAM 2 — `scripts/masks/sam2_video_masks.py` (у контейнері `ultralytics/ultralytics`)
+
+| Аргумент | За замовч. | Опис |
+|---|---|---|
+| `--images` | — | кадри: `/data/workspace/dense/images` (undistorted, після COLMAP) |
+| `--out` | — | тека масок, напр. `/data/workspace/masks` (далі `-MaskPath workspace\masks`) |
+| `--points` | — | `"x,y,мітка;…"` у пікселях кадру-підказки: `1` = об'єкт, `0` = фон |
+| `--frame` | `0` | індекс кадру-підказки |
+| `--model` | `sam2.1_b.pt` | ваги SAM 2 (качаються в робочу теку контейнера, `-w /data/workspace/models`) |
+| `--imgsz` | `1024` | роздільність інференсу |
+| `--dilate` | `6` | розширення маски, px (щоб не зрізати край об'єкта) |
+| `--sheet-every` | `20` | кожен N-й кадр у `_contact_sheet.jpg` |
+| `--limit` | `0` | лише перші N кадрів (тест) |
 
 **Правило:** нова поведінка вмикається лише параметром, значення за замовчуванням зберігає попередню.
 Тому прогони, зроблені раніше без нового параметра, відтворюються тим самим кодом.
