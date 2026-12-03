@@ -50,7 +50,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--images", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--points", required=True, help='"x,y,label;..." in pixels of --frame, label 1/0')
+    ap.add_argument("--points", default="", help='"x,y,label;..." in pixels of --frame, label 1/0')
+    ap.add_argument("--box", default="", help='"x1,y1,x2,y2" object box in pixels of --frame (e.g. from detect_object_frames.py); instead of / with --points')
     ap.add_argument("--frame", type=int, default=0, help="index of the prompted frame (0 = first)")
     ap.add_argument("--model", default="sam2.1_b.pt")
     ap.add_argument("--imgsz", type=int, default=1024)
@@ -84,13 +85,21 @@ def main():
 
     from ultralytics.models.sam import SAM2VideoPredictor
 
-    pts, labels = parse_points(a.points)
-    print(f"[sam2] {len(names)} frames {w}x{h}, model {a.model}, prompt {pts} labels {labels}")
+    if not a.points and not a.box:
+        sys.exit("[!] give --points and/or --box")
+    pts, labels = parse_points(a.points) if a.points else ([], [])
+    box = [float(v) for v in a.box.split(",")] if a.box else None
+    print(f"[sam2] {len(names)} frames {w}x{h}, model {a.model}, prompt {pts} labels {labels} box {box}")
     predictor = SAM2VideoPredictor(overrides=dict(conf=0.25, task="segment", mode="predict",
                                                   imgsz=a.imgsz, model=a.model, save=False, verbose=False))
     t0 = time.time()
     # One object prompted by several points: nested lists = points of the same object.
-    results = predictor(source=video, points=[pts], labels=[labels], stream=True)
+    prompt = {}
+    if pts:
+        prompt.update(points=[pts], labels=[labels])
+    if box:
+        prompt.update(bboxes=[box])
+    results = predictor(source=video, stream=True, **prompt)
 
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * a.dilate + 1, 2 * a.dilate + 1)) if a.dilate > 0 else None
     cover, sheet = [], []
@@ -135,7 +144,8 @@ def main():
                  f"command:  {' '.join(sys.argv)}\n"
                  f"masks:    model={a.model} imgsz={a.imgsz} dilate={a.dilate} prompt_frame={names[0]} "
                  f"frames={len(names)} ({names[0]}..{names[-1]}) size={w}x{h}\n"
-                 f"points:   {a.points}  (x,y,label; 1 = object, 0 = background; pixels of the prompt frame)\n"
+                 f"points:   {a.points or '-'}  (x,y,label; 1 = object, 0 = background; pixels of the prompt frame)\n"
+                 f"box:      {a.box or '-'}\n"
                  f"coverage: min {cover.min() * 100:.0f}% median {np.median(cover) * 100:.0f}% "
                  f"max {cover.max() * 100:.0f}%; frames < {LOST_COVER * 100:.0f}%: {len(lost)}"
                  f"{f' ({lost[0]}..{lost[-1]})' if lost else ''}; time {dt:.0f}s\n\n")
