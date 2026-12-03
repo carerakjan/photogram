@@ -4,6 +4,7 @@ import { GroundCutPanel } from "../../ui/GroundCutPanel";
 import { SelectPanel } from "../../ui/SelectPanel";
 import { AlignPanel } from "../../ui/AlignPanel";
 import { CalibratePanel } from "../../ui/CalibratePanel";
+import { MirrorPanel } from "../../ui/MirrorPanel";
 
 import viewerCore from "../viewerCore";
 
@@ -62,6 +63,7 @@ export default function Viewer3D() {
       <SelectPanel />
       <AlignPanel />
       <CalibratePanel />
+      <MirrorPanel />
     </>
     
   );

@@ -88,6 +88,8 @@ import {
     setTransformMode
 } from "./core/transform";
 
+import { startMirror, setMirror, applyMirror, cancelMirror } from "./core/mirror";
+
 import { exportAsGLB } from "./core/export";
 
 import {
@@ -390,6 +392,30 @@ const viewerCore = {
     selectDone() {
         stopSelection();
         viewerEvents.emit("select:close");
+    },
+
+    // Mirror by symmetry (one-sided captures): panel events mirror:open / mirror:update / mirror:close.
+    mirrorStart() {
+        const info = startMirror();
+        if (!info) { viewerEvents.emit("mirror:close"); return null; }
+        viewerEvents.emit("mirror:open", info);
+        return info;
+    },
+
+    mirrorSet(angleOffsetDeg, dOffset) {
+        const info = setMirror(angleOffsetDeg, dOffset);
+        if (info) viewerEvents.emit("mirror:update", info);
+    },
+
+    mirrorApply() {
+        pushState("mirror");
+        applyMirror();
+        viewerEvents.emit("mirror:close");
+    },
+
+    mirrorCancel() {
+        cancelMirror();
+        viewerEvents.emit("mirror:close");
     },
 
     // Keeps the levelling (useful on its own), removes only the preview.

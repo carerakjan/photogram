@@ -8,7 +8,8 @@ import {
     IconArrowsMove,
     IconResize,
     IconLayersSubtract,
-    IconClick
+    IconClick,
+    IconFlipVertical
 } from "@tabler/icons-react";
 
 import viewerCore from "../viewer/viewerCore";
@@ -76,6 +77,13 @@ export function CropMenu() {
                     onClick={() => viewerCore.selectStart()}
                 >
                     Select &amp; Delete...
+                </Menu.Item>
+
+                <Menu.Item
+                    leftSection={<IconFlipVertical size={16} />}
+                    onClick={() => viewerCore.mirrorStart()}
+                >
+                    Mirror by Symmetry...
                 </Menu.Item>
 
                 <Divider />
