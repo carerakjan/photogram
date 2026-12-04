@@ -2,6 +2,7 @@ import { getActiveTool, getActiveMode } from "./toolState";
 import { getTransformControls } from "./transform";
 import { getCropControls } from "./crop";
 import { getMeasureBoxControls } from "./measure";
+import { pushState, undo, redo } from "./history";
 
 export function initKeyboardControls() {
     window.addEventListener("keydown", handleKey);
@@ -18,7 +19,19 @@ const SCALE_STEP = 0.02;
 const SCALE_STEP_FINE = 0.002;
 
 
+// Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo (by physical key, so any keyboard layout works).
+function handleHistoryKey(e) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return false;
+    if (e.code === "KeyZ" && !e.shiftKey) { e.preventDefault(); undo(); return true; }
+    if ((e.code === "KeyZ" && e.shiftKey) || e.code === "KeyY") { e.preventDefault(); redo(); return true; }
+    return false;
+}
+
 function handleKey(e) {
+    if (handleHistoryKey(e)) return;
+
     const tool = getActiveTool();
     const mode = getActiveMode();
 
@@ -41,6 +54,10 @@ function handleKey(e) {
     if (!tc || !tc.object) return;
 
     const obj = tc.object;
+
+    // one undo step per key press on the model (not per auto-repeat)
+    const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+    if (tool === "transform" && arrows.includes(e.key) && !e.repeat) pushState("transform-key");
 
     // FINE MODE
     const fine = e.shiftKey;

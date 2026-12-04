@@ -35,6 +35,10 @@ export function setScaleFactor(mmPerUnit) {
     if (mmPerUnit > 0 && isFinite(mmPerUnit)) scaleFactor = mmPerUnit;
 }
 
+export function isMeasureBoxActive() {
+    return measureBoxActive && !!box;
+}
+
 export function resetScaleFactor() {
     scaleFactor = 1;
 }

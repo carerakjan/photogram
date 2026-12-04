@@ -17,7 +17,6 @@ import {
 } from "@tabler/icons-react";
 
 import { PivotMenu } from "./PivotMenu";
-import { EditMenu } from "./EditMenu";
 import { CropMenu } from "./CropMenu";
 import { MeasureMenu } from "./MeasureMenu";
 import { ShortcutsMenu } from "./ShortcutsMenu";
@@ -128,9 +127,6 @@ export default function Toolbar() {
 
         {/* SHORTCUTS MENU ------------------------------------------------ */}
         <ShortcutsMenu />
-
-        {/* UNDO / REDO --------------------------------------------------- */}
-        <EditMenu />
 
         {/* GRID & AXES --------------------------------------------------- */}
         <Button

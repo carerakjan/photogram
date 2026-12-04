@@ -21,7 +21,6 @@ import {
     enableCrop,
     applyCrop,
     cancelCrop,
-    undoLastCrop,
     setCropModeTranslate,
     setCropModeScale
 } from "./core/crop";
@@ -93,6 +92,8 @@ import {
     pushState,
     undo,
     redo,
+    clearHistory,
+    discardState,
     canUndo,
     canRedo,
     subscribeHistory
@@ -142,8 +143,8 @@ const viewerCore = {
     // FILE LOADING
     // -------------------------------------------------------------------
     async loadFile(file) {
-        pushState("before-load");
         await loadModel(file);
+        clearHistory();
     },
 
     getModel() {
@@ -169,7 +170,6 @@ const viewerCore = {
     // PIVOT
     // -------------------------------------------------------------------
     enablePivotMode() {
-        pushState("pivot-mode");
         setPivotMode(true);
     },
 
@@ -183,6 +183,7 @@ const viewerCore = {
     },
 
     pivotMoveHoldStart(delta) {
+        pushState("move-pivot");
         pivotMoveHoldStart(delta);
     },
     pivotMoveHoldStop() {
@@ -237,6 +238,7 @@ const viewerCore = {
     },
 
     calibApply() {
+        pushState("calibrate");
         const r = applyRectCalibration();
         if (r) console.log("Rectangle calibration applied:", r);
         viewerEvents.emit("calib:close");
@@ -286,6 +288,7 @@ const viewerCore = {
 
     alignCancel() {
         endFineAlign(false);
+        discardState("fine-align"); // nothing changed
         viewerEvents.emit("align:close");
     },
 
@@ -455,11 +458,11 @@ const viewerCore = {
     // UNDO / REDO
     // -------------------------------------------------------------------
     undo() {
-        undo();
+        return undo();
     },
 
     redo() {
-        redo();
+        return redo();
     },
 
     canUndo() {
@@ -482,6 +485,7 @@ const viewerCore = {
 
 
     finishCrop() {
+        pushState("crop");
         applyCrop();
     },
 
@@ -490,7 +494,7 @@ const viewerCore = {
     },
 
     undoCrop() {
-        undoLastCrop();
+        undo();
     },
 
     cropTranslate() {
