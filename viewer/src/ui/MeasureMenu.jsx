@@ -5,7 +5,6 @@ import {
     IconEye,
     IconRectangle,
     IconRuler,
-    IconRulerMeasure,
     IconBox,
     IconX,
     IconArrowsMove,
@@ -35,13 +34,6 @@ export function MeasureMenu() {
                     onClick={() => viewerCore.calibRectStart()}
                 >
                     Calibrate by Rectangle...
-                </Menu.Item>
-
-                <Menu.Item
-                    leftSection={<IconRulerMeasure size={14} />}
-                    onClick={() => viewerCore.startCalibration()}
-                >
-                    Calibrate (2 points)
                 </Menu.Item>
 
                 <Menu.Item

@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
-import { CalibrationModal } from "./CalibrationModal";
+import React, { useEffect, useRef } from "react";
 import { GroundCutPanel } from "../../ui/GroundCutPanel";
 import { SelectPanel } from "../../ui/SelectPanel";
 import { AlignPanel } from "../../ui/AlignPanel";
@@ -10,7 +9,6 @@ import viewerCore from "../viewerCore";
 
 export default function Viewer3D() {
   const mountRef = useRef(null);
-  const [showCalibrationModal, setShowCalibrationModal] = useState(false);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -36,28 +34,13 @@ export default function Viewer3D() {
     <>
       <div
         ref={mountRef}
-        onPointerDown={(e) => {
-            const result = viewerCore.onCanvasClick(e);
-
-            if (result?.calibration) {
-                setShowCalibrationModal(true);
-            }
-
-            if (result?.distanceMM) {
-                setMeasuredDistance(result.distanceMM);
-            }
-        }}
+        onPointerDown={(e) => viewerCore.onCanvasClick(e)}
 
         style={{
           width: "100%",
           height: "100vh",
           overflow: "hidden",
         }}
-      />
-      <CalibrationModal
-        opened={showCalibrationModal}
-        onClose={() => setShowCalibrationModal(false)}
-        onApply={(mm) => viewerCore.applyCalibration(mm)}
       />
       <GroundCutPanel />
       <SelectPanel />

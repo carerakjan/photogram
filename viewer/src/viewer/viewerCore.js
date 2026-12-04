@@ -36,9 +36,6 @@ import {
 } from "./core/pivot";
 
 import {
-  startCalibration,
-  applyCalibration,
-  handleCalibrationClick,
   startMeasureBox,
   cancelMeasureBox,
   setMeasureBoxMode,
@@ -165,11 +162,6 @@ const viewerCore = {
         // 1) Pivot mode
         if (handlePivotPlacement(point)) return;
 
-        // 2) Measurement mode
-        const m = handleCalibrationClick(point);
-        if (m === "CALIBRATION_REQUIRED") return { calibration: true };
-        if (m?.mm) return { distanceMM: m.mm };
-
         return { clickedPoint: point };
     },
 
@@ -208,14 +200,6 @@ const viewerCore = {
 
     cancelMeasureBox() {
         cancelMeasureBox();
-    },
-
-    startCalibration() {
-        startCalibration();        // ← твоя функція
-    },
-
-    applyCalibration(mm) {
-        applyCalibration(mm);      // ← твоя функція з core/measure.js
     },
 
     setMeasureBoxMode(mode) {
@@ -528,8 +512,6 @@ const viewerCore = {
         // вимикаємо measure box
         cancelMeasureBox?.();
 
-        // калібрування теж має припинитися
-        // clearCalibration?.();
     }
 
 };

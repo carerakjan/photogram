@@ -1,7 +1,7 @@
 // src/ui/Toolbar.jsx
 
 import React, { useState, useEffect } from "react";
-import { Group, Button, Menu, Divider, NumberInput, Modal, Image } from "@mantine/core";
+import { Group, Button, Menu, Divider, Image } from "@mantine/core";
 import {
   IconArrowsMove,
   IconRotateClockwise,
@@ -28,8 +28,6 @@ import viewerCore from "../viewer/viewerCore";
 
 export default function Toolbar() {
   const [rotationStep, setRotationStep] = useState(1);
-  const [calibrateOpen, setCalibrateOpen] = useState(false);
-  const [realMM, setRealMM] = useState("");
   const [gridVisible, setGridVisible] = useState(viewerCore.getGridState());
   const [axesVisible, setAxesVisible] = useState(viewerCore.getAxesState());
   const [saveOpen, setSaveOpen] = useState(false);
@@ -170,30 +168,6 @@ export default function Toolbar() {
 
       <SaveAsModal opened={saveOpen} onClose={() => setSaveOpen(false)} />
 
-      {/* ===================== CALIBRATION POPUP ======================== */}
-      <Modal
-        opened={calibrateOpen}
-        onClose={() => setCalibrateOpen(false)}
-        title="Calibration (mm)"
-      >
-        <NumberInput
-          label="Real-world distance (mm)"
-          placeholder="112"
-          value={realMM}
-          onChange={setRealMM}
-        />
-
-        <Group justify="flex-end" mt="md">
-          <Button
-            onClick={() => {
-              viewerCore.applyCalibration(Number(realMM));
-              setCalibrateOpen(false);
-            }}
-          >
-            Apply
-          </Button>
-        </Group>
-      </Modal>
     </>
   );
 }
