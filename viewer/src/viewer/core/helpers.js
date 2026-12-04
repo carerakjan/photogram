@@ -32,6 +32,9 @@ export function initSceneHelpers() {
 
     // ---------------- LIGHTS ----------------
     addLights(scene);
+
+    // theme chosen before the scene existed
+    setSceneTheme(sceneTheme);
 }
 
 /**
@@ -67,6 +70,39 @@ export function toggleGrid() {
 export function toggleAxes() {
     if (axesHelper) {
         axesHelper.visible = !axesHelper.visible;
+    }
+}
+
+// ======================================================================
+//       API: theme (scene background + grid colours)
+// ======================================================================
+
+// Light background helps to see and crop dark objects.
+const SCENE_THEMES = {
+    dark: { background: 0x111111, gridCenter: 0x444444, grid: 0x222222 },
+    light: { background: 0xe9ecef, gridCenter: 0x868e96, grid: 0xb8bec4 },
+};
+
+let sceneTheme = "dark";
+
+export function setSceneTheme(name) {
+    sceneTheme = name;
+    const t = SCENE_THEMES[name] || SCENE_THEMES.dark;
+    const { scene } = getSceneState();
+    if (!scene) return; // applied by initSceneHelpers()
+    scene.background = new THREE.Color(t.background);
+    if (gridHelper) {
+        // GridHelper bakes its colours into the geometry: rebuild it, keep visibility.
+        const visible = gridHelper.visible;
+        scene.remove(gridHelper);
+        gridHelper.geometry.dispose();
+        gridHelper.material.dispose();
+        gridHelper = new THREE.GridHelper(10, 20, t.gridCenter, t.grid);
+        gridHelper.material.opacity = 0.45;
+        gridHelper.material.transparent = true;
+        gridHelper.renderOrder = -10;
+        gridHelper.visible = visible;
+        scene.add(gridHelper);
     }
 }
 

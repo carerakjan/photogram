@@ -1,7 +1,7 @@
 // src/ui/Toolbar.jsx
 
 import React, { useState, useEffect } from "react";
-import { Group, Button, Menu, Divider, Image } from "@mantine/core";
+import { Group, Button, Menu, Divider, Image, ActionIcon, Tooltip, useMantineColorScheme } from "@mantine/core";
 import {
   IconArrowsMove,
   IconRotateClockwise,
@@ -13,7 +13,9 @@ import {
   IconFileUpload,
   IconShapeOff,
   Icon3dRotate,
-  Icon3dCubeSphere
+  Icon3dCubeSphere,
+  IconSun,
+  IconMoon
 } from "@tabler/icons-react";
 
 import { PivotMenu } from "./PivotMenu";
@@ -30,6 +32,10 @@ export default function Toolbar() {
   const [gridVisible, setGridVisible] = useState(viewerCore.getGridState());
   const [axesVisible, setAxesVisible] = useState(viewerCore.getAxesState());
   const [saveOpen, setSaveOpen] = useState(false);
+  // Theme: Mantine keeps the choice in localStorage; the 3D background and grid follow it.
+  const { colorScheme, setColorScheme } = useMantineColorScheme();
+  const dark = colorScheme !== "light";
+  useEffect(() => { viewerCore.setTheme(dark ? "dark" : "light"); }, [dark]);
 
 
   return (
@@ -41,8 +47,8 @@ export default function Toolbar() {
         px="md"
         py="sm"
         style={{
-          background: "#1a1a1a",
-          borderBottom: "1px solid #333",
+          background: dark ? "#1a1a1a" : "#f8f9fa",
+          borderBottom: dark ? "1px solid #333" : "1px solid #dee2e6",
           position: "absolute",
           top: 0,
           left: 0,
@@ -159,6 +165,18 @@ export default function Toolbar() {
         >
           Save As…
         </Button>
+
+        {/* THEME --------------------------------------------------------- */}
+        <Tooltip label={dark ? "Light theme (dark objects)" : "Dark theme"}>
+          <ActionIcon
+            variant="default"
+            size="lg"
+            aria-label="Toggle theme"
+            onClick={() => setColorScheme(dark ? "light" : "dark")}
+          >
+            {dark ? <IconSun size={18} /> : <IconMoon size={18} />}
+          </ActionIcon>
+        </Tooltip>
 
       </Group>
 
