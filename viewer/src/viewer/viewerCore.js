@@ -8,7 +8,8 @@ import {
     toggleGrid,
     toggleAxes,
     isAxesVisible,
-    isGridVisible
+    isGridVisible,
+    setSceneTheme
 } from "./core/helpers";
 
 import { initControls } from "./core/controls";
@@ -428,6 +429,11 @@ const viewerCore = {
     toggleAxes() {
         toggleAxes();
         return isAxesVisible();
+    },
+
+    // "dark" | "light": 3D background and grid; the UI theme is switched by Mantine.
+    setTheme(name) {
+        setSceneTheme(name);
     },
 
     getGridState() {
