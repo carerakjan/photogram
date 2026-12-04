@@ -21,7 +21,6 @@ import {
     enableCrop,
     applyCrop,
     cancelCrop,
-    undoLastCrop,
     setCropModeTranslate,
     setCropModeScale
 } from "./core/crop";
@@ -36,9 +35,6 @@ import {
 } from "./core/pivot";
 
 import {
-  startCalibration,
-  applyCalibration,
-  handleCalibrationClick,
   startMeasureBox,
   cancelMeasureBox,
   setMeasureBoxMode,
@@ -90,12 +86,14 @@ import {
 
 import { startMirror, setMirror, applyMirror, cancelMirror } from "./core/mirror";
 
-import { exportAsGLB } from "./core/export";
+import { exportAsGLB, saveModelAs, isCalibrated } from "./core/export";
 
 import {
     pushState,
     undo,
     redo,
+    clearHistory,
+    discardState,
     canUndo,
     canRedo,
     subscribeHistory
@@ -145,8 +143,8 @@ const viewerCore = {
     // FILE LOADING
     // -------------------------------------------------------------------
     async loadFile(file) {
-        pushState("before-load");
         await loadModel(file);
+        clearHistory();
     },
 
     getModel() {
@@ -165,11 +163,6 @@ const viewerCore = {
         // 1) Pivot mode
         if (handlePivotPlacement(point)) return;
 
-        // 2) Measurement mode
-        const m = handleCalibrationClick(point);
-        if (m === "CALIBRATION_REQUIRED") return { calibration: true };
-        if (m?.mm) return { distanceMM: m.mm };
-
         return { clickedPoint: point };
     },
 
@@ -177,7 +170,6 @@ const viewerCore = {
     // PIVOT
     // -------------------------------------------------------------------
     enablePivotMode() {
-        pushState("pivot-mode");
         setPivotMode(true);
     },
 
@@ -191,6 +183,7 @@ const viewerCore = {
     },
 
     pivotMoveHoldStart(delta) {
+        pushState("move-pivot");
         pivotMoveHoldStart(delta);
     },
     pivotMoveHoldStop() {
@@ -208,14 +201,6 @@ const viewerCore = {
 
     cancelMeasureBox() {
         cancelMeasureBox();
-    },
-
-    startCalibration() {
-        startCalibration();        // ← твоя функція
-    },
-
-    applyCalibration(mm) {
-        applyCalibration(mm);      // ← твоя функція з core/measure.js
     },
 
     setMeasureBoxMode(mode) {
@@ -253,6 +238,7 @@ const viewerCore = {
     },
 
     calibApply() {
+        pushState("calibrate");
         const r = applyRectCalibration();
         if (r) console.log("Rectangle calibration applied:", r);
         viewerEvents.emit("calib:close");
@@ -302,6 +288,7 @@ const viewerCore = {
 
     alignCancel() {
         endFineAlign(false);
+        discardState("fine-align"); // nothing changed
         viewerEvents.emit("align:close");
     },
 
@@ -458,15 +445,24 @@ const viewerCore = {
         exportAsGLB();
     },
 
+    // Save As: { format: glb|obj|ply|stl, units: m|mm|model, fileName } -> { name, units, bytes } or null.
+    saveAs(opts) {
+        return saveModelAs(opts);
+    },
+
+    isCalibrated() {
+        return isCalibrated();
+    },
+
     // -------------------------------------------------------------------
     // UNDO / REDO
     // -------------------------------------------------------------------
     undo() {
-        undo();
+        return undo();
     },
 
     redo() {
-        redo();
+        return redo();
     },
 
     canUndo() {
@@ -489,6 +485,7 @@ const viewerCore = {
 
 
     finishCrop() {
+        pushState("crop");
         applyCrop();
     },
 
@@ -497,7 +494,7 @@ const viewerCore = {
     },
 
     undoCrop() {
-        undoLastCrop();
+        undo();
     },
 
     cropTranslate() {
@@ -519,8 +516,6 @@ const viewerCore = {
         // вимикаємо measure box
         cancelMeasureBox?.();
 
-        // калібрування теж має припинитися
-        // clearCalibration?.();
     }
 
 };

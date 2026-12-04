@@ -1,7 +1,7 @@
 // src/ui/Toolbar.jsx
 
 import React, { useState, useEffect } from "react";
-import { Group, Button, Menu, Divider, NumberInput, Modal, Image } from "@mantine/core";
+import { Group, Button, Menu, Divider, Image } from "@mantine/core";
 import {
   IconArrowsMove,
   IconRotateClockwise,
@@ -17,20 +17,19 @@ import {
 } from "@tabler/icons-react";
 
 import { PivotMenu } from "./PivotMenu";
-import { EditMenu } from "./EditMenu";
 import { CropMenu } from "./CropMenu";
 import { MeasureMenu } from "./MeasureMenu";
 import { ShortcutsMenu } from "./ShortcutsMenu";
+import { SaveAsModal } from "./SaveAsModal";
 
 
 import viewerCore from "../viewer/viewerCore";
 
 export default function Toolbar() {
   const [rotationStep, setRotationStep] = useState(1);
-  const [calibrateOpen, setCalibrateOpen] = useState(false);
-  const [realMM, setRealMM] = useState("");
   const [gridVisible, setGridVisible] = useState(viewerCore.getGridState());
   const [axesVisible, setAxesVisible] = useState(viewerCore.getAxesState());
+  const [saveOpen, setSaveOpen] = useState(false);
 
 
   return (
@@ -129,9 +128,6 @@ export default function Toolbar() {
         {/* SHORTCUTS MENU ------------------------------------------------ */}
         <ShortcutsMenu />
 
-        {/* UNDO / REDO --------------------------------------------------- */}
-        <EditMenu />
-
         {/* GRID & AXES --------------------------------------------------- */}
         <Button
             variant={gridVisible ? "light" : "subtle"}
@@ -155,41 +151,19 @@ export default function Toolbar() {
           Axes
         </Button>
 
-        {/* EXPORT -------------------------------------------------------- */}
+        {/* SAVE AS ------------------------------------------------------- */}
         <Button
           variant="outline"
           leftSection={<IconDownload size={16} />}
-          onClick={() => viewerCore.exportGLB()}
+          onClick={() => setSaveOpen(true)}
         >
-          Export GLB
+          Save As…
         </Button>
 
       </Group>
 
-      {/* ===================== CALIBRATION POPUP ======================== */}
-      <Modal
-        opened={calibrateOpen}
-        onClose={() => setCalibrateOpen(false)}
-        title="Calibration (mm)"
-      >
-        <NumberInput
-          label="Real-world distance (mm)"
-          placeholder="112"
-          value={realMM}
-          onChange={setRealMM}
-        />
+      <SaveAsModal opened={saveOpen} onClose={() => setSaveOpen(false)} />
 
-        <Group justify="flex-end" mt="md">
-          <Button
-            onClick={() => {
-              viewerCore.applyCalibration(Number(realMM));
-              setCalibrateOpen(false);
-            }}
-          >
-            Apply
-          </Button>
-        </Group>
-      </Modal>
     </>
   );
 }

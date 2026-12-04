@@ -14,6 +14,11 @@ export function ShortcutsMenu() {
 
       {/* MENU CONTENT WITH SCROLL */}
       <Menu.Dropdown>
+          <Menu.Label>History (all model edits)</Menu.Label>
+          <ShortcutRow label="Undo" keys={["Ctrl", "Z"]} />
+          <ShortcutRow label="Redo" keys={["Ctrl", "Shift", "Z"]} />
+          <ShortcutRow label="Redo" keys={["Ctrl", "Y"]} />
+
           <Menu.Label>Transform / Measure / Crop </Menu.Label>
           <ShortcutRow label="Move (X/Y)" keys={["↑", "↓", "←", "→"]} />
           <ShortcutRow label="Move (Z)" keys={["Ctrl", "↑ / ↓"]} />

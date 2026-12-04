@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { getSceneState } from "./initScene";
 import { getControls } from "./controls";
 import { setActiveTool, setActiveMode, clearActiveTool } from "./toolState";
+import { pushState } from "./history";
 
 
 let transformControls = null;
@@ -42,6 +43,9 @@ export async function initTransformControls() {
     transformControls.addEventListener("dragging-changed", e => {
         getControls().enabled = !e.value;
     });
+
+    // one undo step per gizmo drag of the model
+    transformControls.addEventListener("mouseDown", () => pushState("transform"));
 }
 
 /**

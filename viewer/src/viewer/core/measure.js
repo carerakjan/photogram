@@ -1,7 +1,7 @@
 // ======================================================================
 //  src/viewer/core/measure.js
 //  ЄДИНЕ API ДЛЯ ВСІХ ВИМІРЮВАНЬ:
-//  - Калібрування (2 точки → scaleFactor)
+//  - Масштаб (scaleFactor), який задає калібрування прямокутником
 //  - Вимірювальний Box з гізмо
 // ======================================================================
 
@@ -17,10 +17,6 @@ import { setActiveTool, setActiveMode, clearActiveTool } from "./toolState";
 // ======================================================================
 
 // --- Calibration ---
-let measureMode = false;
-let measurePoints = [];
-let measureMarkers = [];
-let measureLine = null;
 let scaleFactor = 1; // model units → mm
 
 // --- Measure Box ---
@@ -34,47 +30,21 @@ let measureBoxActive = false;
 
 // ------------------------- CALIBRATION -------------------------
 
-export function startCalibration() {
-    clearAllStates();
-    measureMode = true;
-}
-
-export function applyCalibration(realMM) {
-    if (measurePoints.length < 2) return;
-
-    const dist = measurePoints[0].distanceTo(measurePoints[1]);
-    if (dist > 0) scaleFactor = realMM / dist;
-
-    clearCalibration();
-}
-
 /** Scale used by all measurements: model units -> mm (set by any calibration method). */
 export function setScaleFactor(mmPerUnit) {
     if (mmPerUnit > 0 && isFinite(mmPerUnit)) scaleFactor = mmPerUnit;
 }
 
+export function isMeasureBoxActive() {
+    return measureBoxActive && !!box;
+}
+
+export function resetScaleFactor() {
+    scaleFactor = 1;
+}
+
 export function getScaleFactor() {
     return scaleFactor;
-}
-
-export function isCalibrationMode() {
-    return measureMode;
-}
-
-export function handleCalibrationClick(worldPoint) {
-    if (!measureMode) return false;
-
-    placeMeasureMarker(worldPoint);
-
-    if (measurePoints.length === 2) {
-        const dModel = measurePoints[0].distanceTo(measurePoints[1]);
-        const dReal = dModel * scaleFactor;
-
-        if (scaleFactor === 1) return "CALIBRATION_REQUIRED";
-        return { mm: dReal };
-    }
-
-    return true;
 }
 
 // ------------------------- MEASURE BOX -------------------------
@@ -338,68 +308,6 @@ export function getMeasureBoxSizeMM() {
 // INTERNAL HELPERS
 // ======================================================================
 
-// ---- Calibration ----
-
-function clearCalibration() {
-    const { scene } = getSceneState();
-
-    measurePoints = [];
-
-    measureMarkers.forEach(m => scene.remove(m));
-    measureMarkers = [];
-
-    if (measureLine) {
-        scene.remove(measureLine);
-        measureLine.geometry.dispose();
-        measureLine.material.dispose();
-        measureLine = null;
-    }
-
-    measureMode = false;
-}
-
-function placeMeasureMarker(point) {
-    const { scene } = getSceneState();
-
-    measurePoints.push(point.clone());
-
-    const marker = createMarker(point);
-    measureMarkers.push(marker);
-    scene.add(marker);
-
-    if (measurePoints.length === 2) {
-        if (!measureLine) {
-            const g = new THREE.BufferGeometry().setFromPoints(measurePoints);
-            const m = new THREE.LineBasicMaterial({ color: 0x00ff00 });
-            measureLine = new THREE.Line(g, m);
-            scene.add(measureLine);
-        } else {
-            measureLine.geometry.setFromPoints(measurePoints);
-        }
-    }
-}
-
-function createMarker(pos) {
-    const group = new THREE.Group();
-    const s = 0.01;
-    const mat = new THREE.LineBasicMaterial({ color: 0x00ff00 });
-
-    const h1 = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-s, 0, 0),
-        new THREE.Vector3(s, 0, 0)
-    ]);
-    const h2 = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, -s, 0),
-        new THREE.Vector3(0, s, 0)
-    ]);
-
-    group.add(new THREE.Line(h1, mat));
-    group.add(new THREE.Line(h2, mat));
-    group.position.copy(pos);
-
-    return group;
-}
-
 // ---- Measure Box ----
 
 function clearMeasureBox() {
@@ -520,7 +428,5 @@ export function getMeasureBoxControls() {
 // ---- Reset ----
 
 function clearAllStates() {
-    clearCalibration();
     clearMeasureBox();
-    measureMode = false;
 }

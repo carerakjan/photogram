@@ -9,6 +9,7 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { levelOnGround } from "./groundCut";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
+import { setScaleFactor, resetScaleFactor } from "./measure";
 
 // ======================================================================
 // INTERNAL STATE
@@ -142,8 +143,18 @@ export async function loadModel(fileOrFiles) {
         throw new Error("Unsupported file format: " + ext);
     }
 
+    // Units saved by Save As (GLB extras): restore the calibration after normalisation.
+    let savedUnits = null;
+    model.traverse(o => { if (!savedUnits && o.userData?.photogram?.units) savedUnits = o.userData.photogram.units; });
+
     normalizeModel(model);
     centerModel(model);
+
+    // A new model starts uncalibrated unless the file carries real units.
+    const s = model.scale.x;
+    if (savedUnits === "m") setScaleFactor(1000 / s);
+    else if (savedUnits === "mm") setScaleFactor(1 / s);
+    else resetScaleFactor();
 
     addModelToScene(model);
     currentModel = model;
