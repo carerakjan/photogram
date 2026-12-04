@@ -90,7 +90,7 @@ import {
 
 import { startMirror, setMirror, applyMirror, cancelMirror } from "./core/mirror";
 
-import { exportAsGLB } from "./core/export";
+import { exportAsGLB, saveModelAs, isCalibrated } from "./core/export";
 
 import {
     pushState,
@@ -456,6 +456,15 @@ const viewerCore = {
     // -------------------------------------------------------------------
     exportGLB() {
         exportAsGLB();
+    },
+
+    // Save As: { format: glb|obj|ply|stl, units: m|mm|model, fileName } -> { name, units, bytes } or null.
+    saveAs(opts) {
+        return saveModelAs(opts);
+    },
+
+    isCalibrated() {
+        return isCalibrated();
     },
 
     // -------------------------------------------------------------------

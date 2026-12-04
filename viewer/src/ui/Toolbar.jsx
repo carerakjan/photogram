@@ -21,6 +21,7 @@ import { EditMenu } from "./EditMenu";
 import { CropMenu } from "./CropMenu";
 import { MeasureMenu } from "./MeasureMenu";
 import { ShortcutsMenu } from "./ShortcutsMenu";
+import { SaveAsModal } from "./SaveAsModal";
 
 
 import viewerCore from "../viewer/viewerCore";
@@ -31,6 +32,7 @@ export default function Toolbar() {
   const [realMM, setRealMM] = useState("");
   const [gridVisible, setGridVisible] = useState(viewerCore.getGridState());
   const [axesVisible, setAxesVisible] = useState(viewerCore.getAxesState());
+  const [saveOpen, setSaveOpen] = useState(false);
 
 
   return (
@@ -155,16 +157,18 @@ export default function Toolbar() {
           Axes
         </Button>
 
-        {/* EXPORT -------------------------------------------------------- */}
+        {/* SAVE AS ------------------------------------------------------- */}
         <Button
           variant="outline"
           leftSection={<IconDownload size={16} />}
-          onClick={() => viewerCore.exportGLB()}
+          onClick={() => setSaveOpen(true)}
         >
-          Export GLB
+          Save As…
         </Button>
 
       </Group>
+
+      <SaveAsModal opened={saveOpen} onClose={() => setSaveOpen(false)} />
 
       {/* ===================== CALIBRATION POPUP ======================== */}
       <Modal

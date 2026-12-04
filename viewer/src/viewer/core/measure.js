@@ -53,6 +53,10 @@ export function setScaleFactor(mmPerUnit) {
     if (mmPerUnit > 0 && isFinite(mmPerUnit)) scaleFactor = mmPerUnit;
 }
 
+export function resetScaleFactor() {
+    scaleFactor = 1;
+}
+
 export function getScaleFactor() {
     return scaleFactor;
 }
