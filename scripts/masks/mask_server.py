@@ -15,6 +15,7 @@ API (JSON unless noted):
   GET  /api/mask?i=N[&v=..]           draft mask of frame N (PNG, 255 = object), 204 if none
   GET  /api/coverage                  per-frame mask coverage of the draft (null = no mask)
   POST /api/preview  {i, parts}       mask of frame N only (PNG), SAM 2 image mode, ~0.1-1 s
+  POST /api/apply    {i, parts, mode} write that preview mask into the draft of frame N (no tracking)
   POST /api/track    {start, end, parts, mode[, prompt]}  track a range in the background; every part
                                       has its own "frame" (or the common "prompt" frame); parts are
                                       tracked from their frame, one pass per prompt frame, then joined
@@ -391,6 +392,27 @@ class Handler(BaseHTTPRequestHandler):
                 with GPU_LOCK:
                     m = preview(int(req["i"]), parts)
                 return self.send(200, png(m), "image/png")
+            if u.path == "/api/apply":
+                parts = core.clean_parts(req.get("parts"))
+                if not parts:
+                    return self.send(400, {"error": "no prompt"})
+                if JOB["running"]:
+                    return self.send(409, {"error": "tracking is running, try after it ends"})
+                i = int(req["i"])
+                mode = "union" if req.get("mode") == "union" else "replace"
+                with GPU_LOCK:
+                    m = preview(i, parts)
+                write_draft(NAMES[i], m, mode)
+                with STATE_LOCK:
+                    STATE["runs"].append({"date": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": "frame",
+                                          "prompt_frame": NAMES[i], "prompt_frames": [NAMES[i]],
+                                          "range": [NAMES[i], NAMES[i]], "mode": mode, "time_s": 0,
+                                          "parts": [{**p, "frame": NAMES[i]} for p in parts],
+                                          "cov": coverage_stats([NAMES[i]])})
+                    STATE["runs"][-1]["coverage"] = coverage_summary(STATE["runs"][-1]["cov"])
+                    save_state()
+                JOB["version"] += 1
+                return self.send(200, {"coverage": STATE["coverage"][NAMES[i]], "version": JOB["version"]})
             if u.path == "/api/track":
                 start_track(req)
                 return self.send(200, job_view())

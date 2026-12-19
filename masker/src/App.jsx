@@ -4,8 +4,8 @@ import {
   ScrollArea, SegmentedControl, Slider, Stack, Switch, Text, Tooltip, useMantineColorScheme,
 } from "@mantine/core";
 import {
-  IconArrowBackUp, IconBox, IconChevronLeft, IconChevronRight, IconDeviceFloppy, IconFileImport, IconMoon,
-  IconPlayerPlay, IconPlayerStop, IconPlus, IconPointer, IconScan, IconSun, IconTrash, IconX,
+  IconArrowBackUp, IconBox, IconChevronLeft, IconChevronRight, IconDeviceFloppy, IconFileImport, IconHelp,
+  IconMoon, IconPencilCheck, IconPlayerPlay, IconPlayerStop, IconPlus, IconPointer, IconScan, IconSun, IconTrash, IconX,
 } from "@tabler/icons-react";
 
 import { api } from "./api";
@@ -13,9 +13,11 @@ import { LANGS, useI18n } from "./i18n";
 import { PART_COLORS, emptyPart, flagFrames, flaggedSegments, hasPart, hasPrompt, promptFrames } from "./parts";
 import FrameCanvas from "./components/FrameCanvas";
 import CoverageChart from "./components/CoverageChart";
+import HelpModal from "./components/HelpModal";
 
 const pct = (c) => (c == null ? "—" : `${Math.round(c * 100)}%`);
 const stem = (f) => f.replace(/\.[a-z]+$/i, "");
+const ADVANCED_KEY = "masker.advanced";
 
 // Coverage stats of a track run (mask_server coverage_stats) as text.
 function covText(t, c) {
@@ -24,18 +26,25 @@ function covText(t, c) {
   return c.lost ? `${s} (${stem(c.lost_from)}..${stem(c.lost_to)})` : s;
 }
 
+function loadAdvanced() {
+  try { return localStorage.getItem(ADVANCED_KEY) === "1"; } catch (e) { return false; }
+}
+
 export default function App() {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const { t, lang, setLang } = useI18n();
   const dark = colorScheme !== "light";
 
+  // Simple mode (default): points, preview, track, save. Advanced adds parts, box, YOLO, range and mode.
+  const [advanced, setAdvancedState] = useState(loadAdvanced);
+  const [help, setHelp] = useState(false);
   const [info, setInfo] = useState(null);
   const [fatal, setFatal] = useState(null);
   const [cur, setCur] = useState(0);
   const [parts, setParts] = useState([emptyPart()]);
   const [active, setActive] = useState(0);
   const [history, setHistory] = useState([]);
-  const [tool, setTool] = useState("points");
+  const [toolSel, setTool] = useState("points");
   const [preview, setPreview] = useState(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [autoPreview, setAutoPreview] = useState(true);
@@ -45,7 +54,7 @@ export default function App() {
   const [maskVer, setMaskVer] = useState(0);
   const [job, setJob] = useState(null);
   const [range, setRange] = useState([0, 0]);
-  const [mode, setMode] = useState("replace");
+  const [modeSel, setMode] = useState("replace");
   const [showMask, setShowMask] = useState(true);
   const [showPreview, setShowPreview] = useState(true);
   const [dim, setDim] = useState(true);
@@ -53,13 +62,26 @@ export default function App() {
   const [msg, setMsg] = useState(null);
   const [confirm, setConfirm] = useState(null);
 
+  const tool = advanced ? toolSel : "points";
+  const mode = advanced ? modeSel : "replace";
+  const live = advanced ? autoPreview : true;
+
   const n = info ? info.frames.length : 0;
   const flags = useMemo(() => flagFrames(cov, lost), [cov, lost]);
   const segments = useMemo(() => flaggedSegments(flags), [flags]);
   const drafted = cov.filter((c) => c != null).length;
-  // Every part is prompted on its own frame (part.frame); the canvas shows the parts of the current frame.
+  // All parts of the prompt sit on one frame (the first click sets it).
   const frames = promptFrames(parts);
+  const promptFrame = frames.length ? frames[0] : null;
   const curParts = parts.filter((p) => hasPart(p) && p.frame === cur);
+  const plus = parts.reduce((s, p) => s + p.points.filter((q) => q[2]).length, 0);
+  const minus = parts.reduce((s, p) => s + p.points.filter((q) => !q[2]).length, 0);
+
+  function setAdvanced(v) {
+    setAdvancedState(v);
+    if (!v) setActive(0);
+    try { localStorage.setItem(ADVANCED_KEY, v ? "1" : "0"); } catch (e) { /* no storage */ }
+  }
 
   // ---------------------------------------------------------------- data
   const refreshCoverage = useCallback(() =>
@@ -79,16 +101,16 @@ export default function App() {
 
   useEffect(() => {
     if (!info) return;
-    let live = true;
-    api.mask(cur, maskVer).then((b) => live && setMask(b)).catch(() => live && setMask(null));
-    return () => { live = false; };
+    let alive = true;
+    api.mask(cur, maskVer).then((b) => alive && setMask(b)).catch(() => alive && setMask(null));
+    return () => { alive = false; };
   }, [cur, maskVer, info]);
 
   // Poll the running track; refresh the chart and the shown mask as frames come in.
   const lastVer = useRef(-1);
   useEffect(() => {
     if (!job || !job.running) return;
-    const t = setInterval(async () => {
+    const timer = setInterval(async () => {
       try {
         const j = await api.job();
         setJob(j);
@@ -109,15 +131,15 @@ export default function App() {
         }
       } catch (e) { setMsg({ c: "red", t: e.message }); }
     }, 700);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, [job && job.running, t]);
 
-  // Live preview of the parts on the current frame (SAM 2 on this frame only).
+  // Live preview of the prompt on its frame (SAM 2 on this frame only).
   useEffect(() => {
-    if (!autoPreview || !info || !curParts.length || (job && job.running)) return;
-    const t = setTimeout(() => runPreview(), 250);
-    return () => clearTimeout(t);
-  }, [parts, cur, autoPreview, info]);
+    if (!live || !info || !curParts.length || (job && job.running)) return;
+    const timer = setTimeout(() => runPreview(), 250);
+    return () => clearTimeout(timer);
+  }, [parts, cur, live, info]);
 
   useEffect(() => { if (preview && !parts.some((p) => hasPart(p) && p.frame === preview.frame)) setPreview(null); }, [parts]);
 
@@ -133,16 +155,18 @@ export default function App() {
   // ---------------------------------------------------------------- prompt editing
   const snapshot = () => setHistory((h) => [...h.slice(-60), { parts, active }]);
 
-  // A click adds to the active part. If that part is already prompted on another frame,
-  // the prompt goes to an empty part (or a new one) on this frame instead.
+  // A click adds to the active part. If the prompt is on another frame, it moves here
+  // (a fresh prompt on this frame; Ctrl+Z brings the old one back).
   function editPart(fn) {
     snapshot();
     let ps = parts;
     let k = active;
-    if (hasPart(ps[k]) && ps[k].frame !== cur) {
-      k = ps.findIndex((p) => !hasPart(p));
-      if (k < 0) { ps = [...ps, emptyPart()]; k = ps.length - 1; }
-      setMsg({ c: "blue", t: t("msg.newPartHere", { k: k + 1, frame: stem(info.frames[cur]) }) });
+    if (promptFrame !== null && promptFrame !== cur) {
+      ps = [emptyPart()];
+      k = 0;
+      setPreview(null);
+      setBoxes(null);
+      setMsg({ c: "blue", t: t("msg.promptMoved", { frame: stem(info.frames[cur]) }) });
     }
     setActive(k);
     setParts(ps.map((p, i) => (i === k ? { ...fn(p), frame: cur } : p)));
@@ -150,11 +174,6 @@ export default function App() {
 
   const addPoint = (pt) => editPart((p) => ({ ...p, points: [...p.points, pt] }));
   const setBox = (box) => editPart((p) => ({ ...p, box }));
-
-  function selectPart(k) {
-    setActive(k);
-    if (hasPart(parts[k]) && parts[k].frame !== cur) setCur(parts[k].frame);
-  }
 
   function undo() {
     setHistory((h) => {
@@ -196,7 +215,16 @@ export default function App() {
     } catch (e) { setMsg({ c: "red", t: t("msg.yoloError", { error: e.message }) }); }
   }
 
-  // ---------------------------------------------------------------- track / save
+  // ---------------------------------------------------------------- write / track / save
+  async function applyHere() {
+    setMsg(null);
+    try {
+      await api.apply(cur, curParts, mode);
+      setMsg({ c: "teal", t: t("msg.applied", { frame: stem(info.frames[cur]) }) });
+      await refreshCoverage(); setMaskVer((v) => v + 1); await refreshInfo();
+    } catch (e) { setMsg({ c: "red", t: e.message }); }
+  }
+
   async function track() {
     setMsg(null);
     try {
@@ -256,6 +284,8 @@ export default function App() {
   const bg = dark ? "#1a1a1a" : "#f8f9fa";
   const border = dark ? "1px solid #333" : "1px solid #dee2e6";
   const name = (i) => stem(info.frames[i]);
+  const allRange = range[0] === 0 && range[1] === n - 1;
+  const canApply = curParts.length > 0 && !running;
 
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
@@ -275,14 +305,21 @@ export default function App() {
                 onClick={() => ask(t("top.clearDraft"), t("top.clearDraftText"), doReset, "red")}>
           {t("top.clearDraft")}
         </Button>
-        <Button size="xs" leftSection={<IconDeviceFloppy size={14} />} disabled={running || !drafted}
-                onClick={() => ask(t("top.saveTitle"), [
-                  t("top.saveText", { count: drafted, out: info.out }),
-                  n - drafted ? t("top.saveMissing", { count: n - drafted }) : "",
-                  info.out_masks ? t("top.saveBackup", { count: info.out_masks }) : "",
-                  t("top.saveLost", { pct: Math.round(lost * 100), count: flags.filter((f) => f === "lost").length }),
-                ].filter(Boolean).join(" "), doSave)}>
-          {t("top.save")}
+        <Tooltip label={t("step.save")}>
+          <Button size="xs" leftSection={<IconDeviceFloppy size={14} />} disabled={running || !drafted}
+                  onClick={() => ask(t("top.saveTitle"), [
+                    t("top.saveText", { count: drafted, out: info.out }),
+                    n - drafted ? t("top.saveMissing", { count: n - drafted }) : "",
+                    info.out_masks ? t("top.saveBackup", { count: info.out_masks }) : "",
+                    t("top.saveLost", { pct: Math.round(lost * 100), count: flags.filter((f) => f === "lost").length }),
+                  ].filter(Boolean).join(" "), doSave)}>
+            {t("top.save")}
+          </Button>
+        </Tooltip>
+        <Divider orientation="vertical" mx={4} />
+        <Switch size="sm" label={t("top.advanced")} checked={advanced} onChange={(e) => setAdvanced(e.currentTarget.checked)} />
+        <Button size="xs" variant="default" leftSection={<IconHelp size={14} />} onClick={() => setHelp(true)}>
+          {t("top.help")}
         </Button>
         <Tooltip label={t("top.language")}>
           <SegmentedControl size="xs" value={lang} onChange={setLang}
@@ -299,41 +336,25 @@ export default function App() {
         {/* ------------------------------------------------ prompt panel */}
         <Paper w={280} p="sm" radius={0} style={{ borderRight: border, overflow: "auto" }}>
           <Stack gap="xs">
-            <Text fw={600} size="sm">{t("prompt.title")}</Text>
-            <SegmentedControl size="xs" value={tool} onChange={setTool} data={[
-              { value: "points", label: <Group gap={4} wrap="nowrap"><IconPointer size={14} />{t("prompt.points")} <Kbd size="xs">P</Kbd></Group> },
-              { value: "box", label: <Group gap={4} wrap="nowrap"><IconBox size={14} />{t("prompt.box")} <Kbd size="xs">B</Kbd></Group> },
-            ]} />
-            <Text size="xs" c="dimmed">
-              {tool === "points" ? t("prompt.hintPoints") : t("prompt.hintBox")}
-            </Text>
-
-            <Divider label={t("prompt.parts")} labelPosition="left" />
-            {parts.map((p, k) => (
-              <Paper key={k} withBorder p={6} onClick={() => selectPart(k)}
-                     style={{ cursor: "pointer", borderColor: k === active ? PART_COLORS[k % PART_COLORS.length] : undefined,
-                              borderWidth: k === active ? 2 : 1 }}>
-                <Group gap={6} wrap="nowrap">
-                  <div style={{ width: 12, height: 12, borderRadius: 6, background: PART_COLORS[k % PART_COLORS.length] }} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <Text size="sm">{t("prompt.part", { k: k + 1 })}</Text>
-                    <Text size="xs" c={hasPart(p) && p.frame === cur ? "blue" : "dimmed"} truncate>
-                      {hasPart(p) ? name(p.frame) : t("prompt.noFrame")}
-                    </Text>
-                  </div>
-                  <Badge size="xs" color="green" variant="light">+{p.points.filter((q) => q[2]).length}</Badge>
-                  <Badge size="xs" color="red" variant="light">−{p.points.filter((q) => !q[2]).length}</Badge>
-                  {p.box && <Badge size="xs" variant="light">{t("prompt.boxBadge")}</Badge>}
-                  <ActionIcon size="sm" variant="subtle" color="gray" onClick={(e) => { e.stopPropagation(); removePart(k); }}>
-                    <IconX size={12} />
-                  </ActionIcon>
-                </Group>
-              </Paper>
-            ))}
-            <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={addPart}>{t("prompt.addPart")}</Button>
-            <Text size="xs" c="dimmed">{t("prompt.partsHint")}</Text>
-            <Text size="xs" c="dimmed">{t("prompt.framesHint")}</Text>
-
+            <Text fw={600} size="sm">{t("step.prompt")}</Text>
+            {advanced && (
+              <SegmentedControl size="xs" value={tool} onChange={setTool} data={[
+                { value: "points", label: <Group gap={4} wrap="nowrap"><IconPointer size={14} />{t("prompt.points")} <Kbd size="xs">P</Kbd></Group> },
+                { value: "box", label: <Group gap={4} wrap="nowrap"><IconBox size={14} />{t("prompt.box")} <Kbd size="xs">B</Kbd></Group> },
+              ]} />
+            )}
+            <Text size="sm">{tool === "points" ? t("prompt.hintPoints") : t("prompt.hintBox")}</Text>
+            <Group gap={6}>
+              <Badge color="green" variant="light">+{plus}</Badge>
+              <Badge color="red" variant="light">−{minus}</Badge>
+              {previewBusy && <Loader size="xs" />}
+            </Group>
+            {promptFrame !== null && promptFrame !== cur && (
+              <Alert p={6} color="blue" fz="xs">
+                {t("prompt.onFrame", { frame: name(promptFrame) })}{" "}
+                <Button size="compact-xs" variant="subtle" onClick={() => setCur(promptFrame)}>{t("prompt.goThere")}</Button>
+              </Alert>
+            )}
             <Group gap={6} grow>
               <Button size="xs" variant="default" leftSection={<IconArrowBackUp size={14} />} disabled={!history.length} onClick={undo}>
                 {t("prompt.undo")}
@@ -342,23 +363,54 @@ export default function App() {
                 {t("prompt.clear")}
               </Button>
             </Group>
-
-            <Divider label={t("prompt.suggest")} labelPosition="left" />
-            <Button size="xs" variant="light" leftSection={<IconScan size={14} />} disabled={running} onClick={suggestBoxes}>
-              {t("prompt.yolo")}
-            </Button>
-            {boxes && boxes.slice(0, 6).map((b, k) => (
-              <Button key={k} size="compact-xs" variant="subtle" justify="space-between"
-                      onClick={() => { setBox(b.box); setBoxes(null); }}>
-                {t("prompt.yoloBox", { cls: b.cls, conf: Math.round(b.conf * 100), area: Math.round(b.area * 100) })}
+            <Tooltip label={t("prompt.applyHint")} multiline w={260}>
+              <Button size="xs" variant="light" color="teal" leftSection={<IconPencilCheck size={14} />} disabled={!canApply} onClick={applyHere}>
+                {t("prompt.apply")}
               </Button>
-            ))}
+            </Tooltip>
+            {!advanced && parts.filter(hasPart).length > 1 && (
+              <Text size="xs" c="dimmed">{t("prompt.partsHidden", { count: parts.filter(hasPart).length })}</Text>
+            )}
 
-            <Divider label={t("prompt.preview")} labelPosition="left" />
-            <Switch size="xs" label={t("prompt.livePreview")} checked={autoPreview} onChange={(e) => setAutoPreview(e.currentTarget.checked)} />
-            <Button size="xs" variant="default" loading={previewBusy} disabled={!curParts.length || running} onClick={runPreview}>
-              {t("prompt.previewNow")}
-            </Button>
+            {advanced && (
+              <>
+                <Divider label={t("prompt.parts")} labelPosition="left" />
+                {parts.map((p, k) => (
+                  <Paper key={k} withBorder p={6} onClick={() => setActive(k)}
+                         style={{ cursor: "pointer", borderColor: k === active ? PART_COLORS[k % PART_COLORS.length] : undefined,
+                                  borderWidth: k === active ? 2 : 1 }}>
+                    <Group gap={6} wrap="nowrap">
+                      <div style={{ width: 12, height: 12, borderRadius: 6, background: PART_COLORS[k % PART_COLORS.length] }} />
+                      <Text size="sm" style={{ flex: 1 }}>{t("prompt.part", { k: k + 1 })}</Text>
+                      <Badge size="xs" color="green" variant="light">+{p.points.filter((q) => q[2]).length}</Badge>
+                      <Badge size="xs" color="red" variant="light">−{p.points.filter((q) => !q[2]).length}</Badge>
+                      {p.box && <Badge size="xs" variant="light">{t("prompt.boxBadge")}</Badge>}
+                      <ActionIcon size="sm" variant="subtle" color="gray" onClick={(e) => { e.stopPropagation(); removePart(k); }}>
+                        <IconX size={12} />
+                      </ActionIcon>
+                    </Group>
+                  </Paper>
+                ))}
+                <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={addPart}>{t("prompt.addPart")}</Button>
+
+                <Divider label={t("prompt.suggest")} labelPosition="left" />
+                <Button size="xs" variant="light" leftSection={<IconScan size={14} />} disabled={running} onClick={suggestBoxes}>
+                  {t("prompt.yolo")}
+                </Button>
+                {boxes && boxes.slice(0, 6).map((b, k) => (
+                  <Button key={k} size="compact-xs" variant="subtle" justify="space-between"
+                          onClick={() => { setBox(b.box); setBoxes(null); }}>
+                    {t("prompt.yoloBox", { cls: b.cls, conf: Math.round(b.conf * 100), area: Math.round(b.area * 100) })}
+                  </Button>
+                ))}
+
+                <Divider label={t("prompt.preview")} labelPosition="left" />
+                <Switch size="xs" label={t("prompt.livePreview")} checked={autoPreview} onChange={(e) => setAutoPreview(e.currentTarget.checked)} />
+                <Button size="xs" variant="default" loading={previewBusy} disabled={!curParts.length || running} onClick={runPreview}>
+                  {t("prompt.previewNow")}
+                </Button>
+              </>
+            )}
           </Stack>
         </Paper>
 
@@ -370,13 +422,12 @@ export default function App() {
             {flags[cur] && <Badge size="xs" color={flags[cur] === "lost" ? "red" : "orange"}>{flags[cur] === "lost" ? t("frame.lost") : t("frame.drop")}</Badge>}
             <div style={{ flex: 1 }} />
             <Switch size="xs" label={<>{t("frame.mask")} <Kbd size="xs">M</Kbd></>} checked={showMask} onChange={(e) => setShowMask(e.currentTarget.checked)} />
-            <Switch size="xs" label={t("frame.dim")} checked={dim} onChange={(e) => setDim(e.currentTarget.checked)} />
-            <Switch size="xs" label={t("frame.preview")} checked={showPreview} onChange={(e) => setShowPreview(e.currentTarget.checked)} />
-            {previewBusy && <Loader size="xs" />}
+            {advanced && <Switch size="xs" label={t("frame.dim")} checked={dim} onChange={(e) => setDim(e.currentTarget.checked)} />}
+            {advanced && <Switch size="xs" label={t("frame.preview")} checked={showPreview} onChange={(e) => setShowPreview(e.currentTarget.checked)} />}
           </Group>
           <FrameCanvas src={api.frameUrl(cur)} width={info.width} height={info.height}
                        mask={mask} preview={preview && preview.frame === cur ? preview.mask : null}
-                       showMask={showMask} showPreview={showPreview} dim={dim}
+                       showMask={showMask} showPreview={advanced ? showPreview : true} dim={advanced ? dim : true}
                        parts={parts.map((p) => (p.frame === cur ? p : emptyPart()))} activePart={active} showPrompt tool={tool}
                        onPoint={addPoint} onBox={setBox} />
           {msg && (
@@ -387,24 +438,31 @@ export default function App() {
         {/* ------------------------------------------------ track panel */}
         <Paper w={300} p="sm" radius={0} style={{ borderLeft: border, display: "flex", flexDirection: "column", minHeight: 0 }}>
           <Stack gap="xs">
-            <Text fw={600} size="sm">{t("track.title")}</Text>
-            <Text size="xs">{t("track.range", { from: name(range[0]), to: name(range[1]), count: range[1] - range[0] + 1 })}</Text>
-            <RangeSlider min={0} max={n - 1} value={range} onChange={setRange} minRange={0} label={(v) => v + 1} />
-            <Group gap={6}>
-              <Button size="compact-xs" variant="default" onClick={() => setRange([0, n - 1])}>{t("track.all")}</Button>
-              <Button size="compact-xs" variant="default" onClick={() => setRange([cur, n - 1])}>{t("track.fromHere")}</Button>
-              <Button size="compact-xs" variant="default" onClick={() => setRange([0, cur])}>{t("track.upToHere")}</Button>
+            <Text fw={600} size="sm">{t("step.track")}</Text>
+            <Group gap={6} wrap="nowrap">
+              <Text size="xs" style={{ flex: 1 }}>
+                {allRange ? t("track.allFrames", { count: n })
+                  : t("track.range", { from: name(range[0]), to: name(range[1]), count: range[1] - range[0] + 1 })}
+              </Text>
+              {!allRange && !advanced && (
+                <Button size="compact-xs" variant="default" onClick={() => setRange([0, n - 1])}>{t("track.all")}</Button>
+              )}
             </Group>
-            <SegmentedControl size="xs" value={mode} onChange={setMode} data={[
-              { value: "replace", label: t("track.replace") },
-              { value: "union", label: t("track.union") },
-            ]} />
-            <Text size="xs" c="dimmed">
-              {mode === "replace" ? t("track.hintReplace") : t("track.hintUnion")}
-              {" "}{t("track.hintDirection")}
-            </Text>
-            {frames.length > 1 && <Text size="xs" c="yellow">{t("track.passes", { count: frames.length })}</Text>}
-            {frames.some((f) => f < range[0] || f > range[1]) && (
+            {advanced && (
+              <>
+                <RangeSlider min={0} max={n - 1} value={range} onChange={setRange} minRange={0} label={(v) => v + 1} />
+                <Group gap={6}>
+                  <Button size="compact-xs" variant="default" onClick={() => setRange([0, n - 1])}>{t("track.all")}</Button>
+                  <Button size="compact-xs" variant="default" onClick={() => setRange([cur, n - 1])}>{t("track.fromHere")}</Button>
+                  <Button size="compact-xs" variant="default" onClick={() => setRange([0, cur])}>{t("track.upToHere")}</Button>
+                </Group>
+                <SegmentedControl size="xs" value={mode} onChange={setMode} data={[
+                  { value: "replace", label: t("track.replace") },
+                  { value: "union", label: t("track.union") },
+                ]} />
+              </>
+            )}
+            {promptFrame !== null && (promptFrame < range[0] || promptFrame > range[1]) && (
               <Alert p={6} color="yellow" fz="xs">{t("track.outside")}</Alert>
             )}
             {running ? (
@@ -425,21 +483,24 @@ export default function App() {
                 {t("track.run", { count: range[1] - range[0] + 1 })}
               </Button>
             )}
+            {!hasPrompt(parts) && !running && <Text size="xs" c="dimmed">{t("track.needPrompt")}</Text>}
 
-            <Divider label={t("track.problems", { count: segments.length })} labelPosition="left" />
+            <Divider mt="xs" />
+            <Text fw={600} size="sm">{t("step.check")}</Text>
           </Stack>
           <ScrollArea style={{ flex: 1 }} mt={4}>
             <Stack gap={4}>
               {!drafted && <Text size="xs" c="dimmed">{t("track.noMasks")}</Text>}
               {drafted > 0 && !segments.length && <Text size="xs" c="teal">{t("track.noProblems")}</Text>}
+              {segments.length > 0 && <Text size="xs" c="dimmed">{t("track.problemsHint", { count: segments.length })}</Text>}
               {segments.map((s, k) => (
                 <Button key={k} size="compact-xs" variant="light" color={s.kind === "lost" ? "red" : "orange"} justify="space-between"
                         onClick={() => { setCur(s.start); setRange([Math.max(0, s.start - 2), Math.min(n - 1, s.end + 2)]); }}>
                   {name(s.start)}{s.end > s.start ? `…${name(s.end)}` : ""} · {s.kind === "lost" ? t("track.segLost") : t("track.segDrop")} ({s.end - s.start + 1})
                 </Button>
               ))}
-              {info.runs.length > 0 && <Divider label={t("track.runs", { count: info.runs.length })} labelPosition="left" mt="xs" />}
-              {info.runs.slice().reverse().map((r, k) => (
+              {advanced && info.runs.length > 0 && <Divider label={t("track.runs", { count: info.runs.length })} labelPosition="left" mt="xs" />}
+              {advanced && info.runs.slice().reverse().map((r, k) => (
                 <Text key={k} size="xs" c={r.error ? "red" : "dimmed"}>
                   {t("track.runLine", { from: stem(r.range[0]), to: stem(r.range[1]), prompt: (r.prompt_frames || [r.prompt_frame]).map(stem).join(", "), count: r.parts.length,
                                         mode: r.mode === "union" ? t("track.modeUnion") : t("track.modeReplace") })}
@@ -477,6 +538,7 @@ export default function App() {
           <Button color={confirm && confirm.color} onClick={doConfirm}>{t("common.ok")}</Button>
         </Group>
       </Modal>
+      <HelpModal opened={help} onClose={() => setHelp(false)} title={t("top.help")} />
     </div>
   );
 }

@@ -27,6 +27,8 @@ export const api = {
     return createImageBitmap(await r.blob());
   },
   preview: async (i, parts) => createImageBitmap(await (await post("/api/preview", { i, parts })).blob()),
+  // Write the preview mask of frame i into the draft (no tracking).
+  apply: (i, parts, mode) => json(post("/api/apply", { i, parts, mode })),
   track: (req) => json(post("/api/track", req)),
   stop: () => json(post("/api/stop")),
   yolo: (i) => json(post("/api/yolo", { i })),

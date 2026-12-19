@@ -28,7 +28,9 @@ module.exports = {
         exclude: /node_modules/,
         use: { loader: "babel-loader", options: { presets: ["@babel/preset-env", "@babel/preset-react"] } }
       },
-      { test: /\.css$/, use: ["style-loader", "css-loader"] }
+      { test: /\.css$/, use: ["style-loader", "css-loader"] },
+      // MANUAL.md is shown in the Help window as text.
+      { test: /\.md$/, type: "asset/source" }
     ]
   },
   resolve: { extensions: [".js", ".jsx"] }
