@@ -15,7 +15,9 @@ API (JSON unless noted):
   GET  /api/mask?i=N[&v=..]           draft mask of frame N (PNG, 255 = object), 204 if none
   GET  /api/coverage                  per-frame mask coverage of the draft (null = no mask)
   POST /api/preview  {i, parts}       mask of frame N only (PNG), SAM 2 image mode, ~0.1-1 s
-  POST /api/track    {prompt, start, end, parts, mode}   track a range in the background
+  POST /api/track    {start, end, parts, mode[, prompt]}  track a range in the background; every part
+                                      has its own "frame" (or the common "prompt" frame); parts are
+                                      tracked from their frame, one pass per prompt frame, then joined
   GET  /api/job                       progress of the running track
   POST /api/stop                      stop the running track after the current frame
   POST /api/yolo     {i}              object boxes on frame N (COCO classes), largest first
@@ -148,29 +150,53 @@ def yolo_boxes(i):
     return out
 
 
-def run_track(req):
+def track_request(req):
+    """Validate a track request -> (parts with "frame", start, end, mode, prompt frames)."""
     parts = core.clean_parts(req.get("parts"))
-    prompt = int(req["prompt"])
+    if not parts:
+        raise ValueError("no prompt: add points or a box")
+    common = req.get("prompt")
+    for p in parts:
+        if p.get("frame") is None:
+            if common is None:
+                raise ValueError("a part has no prompt frame")
+            p["frame"] = int(common)
+        if not 0 <= p["frame"] < len(NAMES):
+            raise ValueError(f"prompt frame out of range: {p['frame']}")
+    frames = sorted({p["frame"] for p in parts})
     start = max(0, int(req.get("start", 0)))
     end = min(len(NAMES) - 1, int(req.get("end", len(NAMES) - 1)))
-    mode = req.get("mode", "replace")
-    start, end = min(start, prompt), max(end, prompt)
-    rec = {"date": time.strftime("%Y-%m-%d %H:%M:%S"), "prompt_frame": NAMES[prompt],
-           "range": [NAMES[start], NAMES[end]], "mode": mode, "parts": parts}
+    start, end = min(start, frames[0]), max(end, frames[-1])
+    mode = "union" if req.get("mode") == "union" else "replace"
+    return parts, start, end, mode, frames
+
+
+def run_track(parts, start, end, mode, frames):
+    rec = {"date": time.strftime("%Y-%m-%d %H:%M:%S"), "prompt_frame": NAMES[frames[0]],
+           "prompt_frames": [NAMES[f] for f in frames], "range": [NAMES[start], NAMES[end]], "mode": mode,
+           "parts": [{**p, "frame": NAMES[p["frame"]]} for p in parts]}
     t0 = time.time()
     try:
         with GPU_LOCK:
-            JOB.update(phase=f"tracking {NAMES[start]}..{NAMES[end]} from {NAMES[prompt]}", stage="tracking",
-                       phase_args={"from": NAMES[start], "to": NAMES[end], "prompt": NAMES[prompt]},
-                       total=end - start + 1)
+            JOB.update(total=(end - start + 1) * len(frames))
+            # One pass over the range per prompt frame (Ultralytics prompts the first frame of a clip only).
+            # The first pass writes in the chosen mode, the next ones are joined to it.
+            for g, f in enumerate(frames):
+                if JOB["stop"]:
+                    break
+                group = [p for p in parts if p["frame"] == f]
+                JOB.update(phase=f"tracking {NAMES[start]}..{NAMES[end]} from {NAMES[f]} ({g + 1}/{len(frames)})",
+                           stage="tracking", phase_args={"from": NAMES[start], "to": NAMES[end], "prompt": NAMES[f],
+                                                         "group": g + 1, "groups": len(frames)})
+                wmode = mode if g == 0 else "union"
 
-            def on_mask(name, mask):
-                write_draft(name, mask, mode)
-                JOB["done"] += 1
-                JOB["version"] += 1
+                def on_mask(name, mask, wmode=wmode):
+                    write_draft(name, mask, wmode)
+                    JOB["done"] += 1
+                    JOB["version"] += 1
 
-            core.track_range(A.images, NAMES, prompt, start, end, parts, os.path.join(A.work, "_work"), on_mask,
-                             model=A.model, imgsz=A.imgsz, dilate=A.dilate, should_stop=lambda: JOB["stop"])
+                core.track_range(A.images, NAMES, f, start, end, group, os.path.join(A.work, "_work"), on_mask,
+                                 model=A.model, imgsz=A.imgsz, dilate=A.dilate, should_stop=lambda: JOB["stop"])
         dt = time.time() - t0
         rec["time_s"] = round(dt)
         rec["stopped"] = bool(JOB["stop"])
@@ -189,18 +215,17 @@ def run_track(req):
             save_state()
         JOB.update(running=False, phase="", stage="")
         JOB["version"] += 1
-        print(f"[masks-ui] track {rec['range']} prompt {rec['prompt_frame']}: {JOB['message'] or JOB['error']}",
+        print(f"[masks-ui] track {rec['range']} prompt {rec['prompt_frames']}: {JOB['message'] or JOB['error']}",
               flush=True)
 
 
 def start_track(req):
     if JOB["running"]:
         raise RuntimeError("a track is already running")
-    if not core.clean_parts(req.get("parts")):
-        raise ValueError("no prompt: add points or a box")
+    args = track_request(req)
     JOB.update(running=True, phase="loading SAM 2", stage="loading", phase_args={}, done=0, total=0, error=None,
                message="", result=None, stop=False)
-    threading.Thread(target=run_track, args=(req,), daemon=True).start()
+    threading.Thread(target=run_track, args=args, daemon=True).start()
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +293,7 @@ def do_save():
     lines.append("prompts (x,y,label: 1 = object, 0 = background; box x1,y1,x2,y2; pixels of the prompt frame;"
                  " each part is tracked as its own object and the parts are joined):")
     for k, r in enumerate(STATE["runs"], 1):
-        lines.append(f"  run {k}: {r['date']} prompt {r['prompt_frame']} range {r['range'][0]}..{r['range'][1]} "
+        lines.append(f"  run {k}: {r['date']} prompt {','.join(r.get('prompt_frames') or [r['prompt_frame']])} range {r['range'][0]}..{r['range'][1]} "
                      f"mode {r['mode']} time {r.get('time_s', '?')}s{' STOPPED' if r.get('stopped') else ''}"
                      f"{' ERROR ' + r['error'] if r.get('error') else ''}")
         lines.append(f"         {core.describe_parts(r['parts'])}")

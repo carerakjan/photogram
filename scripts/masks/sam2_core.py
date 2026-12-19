@@ -75,7 +75,10 @@ def parse_points(s):
 
 
 def clean_parts(parts):
-    """Drop empty parts; normalise to {"points": [[x, y, l], ...], "box": [x1, y1, x2, y2] | None}."""
+    """Drop empty parts; normalise to {"points": [[x, y, l], ...], "box": [x1, y1, x2, y2] | None}.
+
+    A part may also carry "frame" (index of the frame it was prompted on, mask UI); it is kept.
+    """
     out = []
     for p in parts or []:
         pts = [[float(x), float(y), int(l)] for x, y, l in (p.get("points") or [])]
@@ -84,7 +87,10 @@ def clean_parts(parts):
             x1, y1, x2, y2 = (float(v) for v in box)
             box = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
         if pts or box:
-            out.append({"points": pts, "box": box})
+            q = {"points": pts, "box": box}
+            if p.get("frame") is not None:
+                q["frame"] = int(p["frame"])
+            out.append(q)
     return out
 
 
@@ -115,7 +121,8 @@ def describe_parts(parts):
     for i, p in enumerate(parts, 1):
         pts = ";".join(f"{x:.0f},{y:.0f},{l}" for x, y, l in p["points"]) or "-"
         box = ",".join(f"{v:.0f}" for v in p["box"]) if p["box"] else "-"
-        s.append(f"part {i}: points {pts} box {box}")
+        at = f" frame {p['frame']}" if p.get("frame") is not None else ""
+        s.append(f"part {i}{at}: points {pts} box {box}")
     return " | ".join(s)
 
 

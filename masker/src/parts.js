@@ -1,9 +1,16 @@
 // A prompt = list of parts; each part is one SAM 2 object (its own mask), the parts are joined.
+// Every part has its own prompt frame (part.frame, set by the first click); the server tracks the
+// range once per prompt frame and joins the results.
 export const PART_COLORS = ["#4dabf7", "#e599f7", "#ffd43b", "#63e6be", "#ff8787", "#a9e34b"];
 
-export const emptyPart = () => ({ points: [], box: null });
+export const emptyPart = () => ({ points: [], box: null, frame: null });
 
-export const hasPrompt = (parts) => parts.some((p) => p.points.length || p.box);
+export const hasPart = (p) => !!(p && (p.points.length || p.box));
+
+export const hasPrompt = (parts) => parts.some(hasPart);
+
+// Sorted distinct prompt frames of the non-empty parts.
+export const promptFrames = (parts) => [...new Set(parts.filter(hasPart).map((p) => p.frame))].sort((a, b) => a - b);
 
 // Frames whose mask is missing, below the "lost" threshold, or a sudden drop against neighbours.
 export function flagFrames(cov, lost) {

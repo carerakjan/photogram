@@ -20,8 +20,8 @@
       "one": "Імпортовано {count} маску в чернетку.",
       "other": "Імпортовано {count} маски в чернетку."
     },
+    "msg.newPartHere": "Активна частина стоїть на іншому кадрі, тому точку поставлено в частину {k} на {frame}.",
     "msg.previewError": "Прев'ю: {error}",
-    "msg.promptElsewhere": "Промпт стоїть на кадрі {n}. Повернись туди або натисни «Очистити промпт», щоб почати тут.",
     "msg.savedBackup": "Попередні маски перенесено в {backup}.",
     "msg.savedMasks": {
       "few": "Збережено {count} маски в {out}.",
@@ -54,12 +54,11 @@
     "prompt.box": "Рамка",
     "prompt.boxBadge": "рамка",
     "prompt.clear": "Очистити промпт",
-    "prompt.frame": "Кадр промпту:",
+    "prompt.framesHint": "Кожна частина має свій кадр промпту. Клік по картці частини переходить на її кадр. Якщо активна частина вже стоїть на іншому кадрі, клік по кадру створить нову частину тут.",
     "prompt.hintBox": "Протягни рамку навколо об'єкта (одна на частину).",
     "prompt.hintPoints": "Лівий клік — об'єкт, правий — фон.",
     "prompt.livePreview": "Живе прев'ю на цьому кадрі",
-    "prompt.noFrame": "— (клікни на кадрі)",
-    "prompt.otherFrame": "Промпт стоїть на іншому кадрі. Очисти його, щоб ставити тут.",
+    "prompt.noFrame": "кадр ще не вибрано",
     "prompt.part": "Частина {k}",
     "prompt.parts": "Частини (об'єднуються в одну маску)",
     "prompt.partsHint": "Кілька частин потрібні, коли SAM 2 бере лише шматок об'єкта (напр. раму без вантажу на близькому кадрі).",
@@ -122,6 +121,12 @@
     "track.noMasks": "Масок ще немає. Постав промпт на кадрі, де видно весь об'єкт, і запусти трекінг.",
     "track.noProblems": "Втрачених кадрів і різких провалів немає.",
     "track.outside": "Кадр промпту поза діапазоном: діапазон буде розширено до нього.",
+    "track.passes": {
+      "few": "Частини на {count} кадрах: діапазон буде пройдено {count} рази, по разу від кожного кадру.",
+      "many": "Частини на {count} кадрах: діапазон буде пройдено {count} разів, по разу від кожного кадру.",
+      "one": "Частини на {count} кадрі.",
+      "other": "Частини на {count} кадрах: діапазон буде пройдено {count} рази."
+    },
     "track.problems": "Проблемні кадри ({count})",
     "track.progress": "{done}/{total} кадрів",
     "track.range": {
@@ -173,8 +178,8 @@
       "one": "Imported {count} mask into the draft.",
       "other": "Imported {count} masks into the draft."
     },
+    "msg.newPartHere": "The active part is on another frame, so the point went to part {k} on {frame}.",
     "msg.previewError": "Preview: {error}",
-    "msg.promptElsewhere": "The prompt is on frame {n}. Go back there, or Clear prompt to start here.",
     "msg.savedBackup": "Previous masks moved to {backup}.",
     "msg.savedMasks": {
       "one": "Saved {count} mask to {out}.",
@@ -199,12 +204,11 @@
     "prompt.box": "Box",
     "prompt.boxBadge": "box",
     "prompt.clear": "Clear prompt",
-    "prompt.frame": "Prompt frame:",
+    "prompt.framesHint": "Every part has its own prompt frame. Clicking a part card goes to its frame. If the active part is already on another frame, a click on the frame starts a new part here.",
     "prompt.hintBox": "Drag a box around the object (one per part).",
     "prompt.hintPoints": "Left click = object, right click = background.",
     "prompt.livePreview": "Live preview on this frame",
-    "prompt.noFrame": "— (click on a frame)",
-    "prompt.otherFrame": "The prompt is on another frame. Clear it to prompt here.",
+    "prompt.noFrame": "no frame yet",
     "prompt.part": "Part {k}",
     "prompt.parts": "Parts (joined into one mask)",
     "prompt.partsHint": "Use several parts when SAM 2 takes only one piece of the object (e.g. frame vs cargo on a close-up).",
@@ -256,7 +260,11 @@
     "track.modeUnion": "union",
     "track.noMasks": "No masks yet. Prompt on a frame where the whole object is visible and track.",
     "track.noProblems": "No lost frames or sudden drops.",
-    "track.outside": "The prompt frame is outside the range: the range is extended to it.",
+    "track.outside": "A prompt frame is outside the range: the range is extended to it.",
+    "track.passes": {
+      "one": "Parts on {count} frame.",
+      "other": "Parts on {count} frames: the range is tracked {count} times, once from each frame."
+    },
     "track.problems": "Problem frames ({count})",
     "track.progress": "{done}/{total} frames",
     "track.range": {

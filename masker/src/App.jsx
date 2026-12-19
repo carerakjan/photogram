@@ -10,7 +10,7 @@ import {
 
 import { api } from "./api";
 import { LANGS, useI18n } from "./i18n";
-import { PART_COLORS, emptyPart, flagFrames, flaggedSegments, hasPrompt } from "./parts";
+import { PART_COLORS, emptyPart, flagFrames, flaggedSegments, hasPart, hasPrompt, promptFrames } from "./parts";
 import FrameCanvas from "./components/FrameCanvas";
 import CoverageChart from "./components/CoverageChart";
 
@@ -34,7 +34,6 @@ export default function App() {
   const [cur, setCur] = useState(0);
   const [parts, setParts] = useState([emptyPart()]);
   const [active, setActive] = useState(0);
-  const [promptFrame, setPromptFrame] = useState(null);
   const [history, setHistory] = useState([]);
   const [tool, setTool] = useState("points");
   const [preview, setPreview] = useState(null);
@@ -58,7 +57,9 @@ export default function App() {
   const flags = useMemo(() => flagFrames(cov, lost), [cov, lost]);
   const segments = useMemo(() => flaggedSegments(flags), [flags]);
   const drafted = cov.filter((c) => c != null).length;
-  const promptHere = promptFrame === null || promptFrame === cur;
+  // Every part is prompted on its own frame (part.frame); the canvas shows the parts of the current frame.
+  const frames = promptFrames(parts);
+  const curParts = parts.filter((p) => hasPart(p) && p.frame === cur);
 
   // ---------------------------------------------------------------- data
   const refreshCoverage = useCallback(() =>
@@ -111,44 +112,48 @@ export default function App() {
     return () => clearInterval(t);
   }, [job && job.running, t]);
 
-  // Live preview of the prompt (SAM 2 on this frame only).
+  // Live preview of the parts on the current frame (SAM 2 on this frame only).
   useEffect(() => {
-    if (!autoPreview || !info || promptFrame === null || promptFrame !== cur || !hasPrompt(parts) || (job && job.running)) return;
+    if (!autoPreview || !info || !curParts.length || (job && job.running)) return;
     const t = setTimeout(() => runPreview(), 250);
     return () => clearTimeout(t);
-  }, [parts, promptFrame, cur, autoPreview, info]);
+  }, [parts, cur, autoPreview, info]);
 
-  useEffect(() => { if (!hasPrompt(parts)) setPreview(null); }, [parts]);
+  useEffect(() => { if (preview && !parts.some((p) => hasPart(p) && p.frame === preview.frame)) setPreview(null); }, [parts]);
 
   async function runPreview() {
-    if (!hasPrompt(parts) || promptFrame === null) return;
+    if (!curParts.length) return;
+    const i = cur;
     setPreviewBusy(true);
-    try { setPreview(await api.preview(promptFrame, parts)); setShowPreview(true); }
+    try { setPreview({ frame: i, mask: await api.preview(i, curParts) }); setShowPreview(true); }
     catch (e) { setMsg({ c: "red", t: t("msg.previewError", { error: e.message }) }); }
     setPreviewBusy(false);
   }
 
   // ---------------------------------------------------------------- prompt editing
-  const snapshot = () => setHistory((h) => [...h.slice(-60), { parts, promptFrame, active }]);
+  const snapshot = () => setHistory((h) => [...h.slice(-60), { parts, active }]);
 
-  function blockedElsewhere() {
-    if (promptHere || !hasPrompt(parts)) return false;
-    setMsg({ c: "yellow", t: t("msg.promptElsewhere", { n: promptFrame + 1 }) });
-    return true;
+  // A click adds to the active part. If that part is already prompted on another frame,
+  // the prompt goes to an empty part (or a new one) on this frame instead.
+  function editPart(fn) {
+    snapshot();
+    let ps = parts;
+    let k = active;
+    if (hasPart(ps[k]) && ps[k].frame !== cur) {
+      k = ps.findIndex((p) => !hasPart(p));
+      if (k < 0) { ps = [...ps, emptyPart()]; k = ps.length - 1; }
+      setMsg({ c: "blue", t: t("msg.newPartHere", { k: k + 1, frame: stem(info.frames[cur]) }) });
+    }
+    setActive(k);
+    setParts(ps.map((p, i) => (i === k ? { ...fn(p), frame: cur } : p)));
   }
 
-  function addPoint(pt) {
-    if (blockedElsewhere()) return;
-    snapshot();
-    setPromptFrame(cur);
-    setParts((ps) => ps.map((p, k) => (k === active ? { ...p, points: [...p.points, pt] } : p)));
-  }
+  const addPoint = (pt) => editPart((p) => ({ ...p, points: [...p.points, pt] }));
+  const setBox = (box) => editPart((p) => ({ ...p, box }));
 
-  function setBox(box) {
-    if (blockedElsewhere()) return;
-    snapshot();
-    setPromptFrame(cur);
-    setParts((ps) => ps.map((p, k) => (k === active ? { ...p, box } : p)));
+  function selectPart(k) {
+    setActive(k);
+    if (hasPart(parts[k]) && parts[k].frame !== cur) setCur(parts[k].frame);
   }
 
   function undo() {
@@ -156,7 +161,6 @@ export default function App() {
       if (!h.length) return h;
       const s = h[h.length - 1];
       setParts(s.parts);
-      setPromptFrame(s.promptFrame);
       setActive(Math.min(s.active, s.parts.length - 1));
       return h.slice(0, -1);
     });
@@ -166,7 +170,6 @@ export default function App() {
     snapshot();
     setParts([emptyPart()]);
     setActive(0);
-    setPromptFrame(null);
     setPreview(null);
     setBoxes(null);
   }
@@ -182,7 +185,6 @@ export default function App() {
     const ps = parts.filter((_, i) => i !== k);
     setParts(ps.length ? ps : [emptyPart()]);
     setActive((a) => Math.max(0, Math.min(a > k ? a - 1 : a, ps.length - 1)));
-    if (!hasPrompt(ps)) setPromptFrame(null);
   }
 
   async function suggestBoxes() {
@@ -198,7 +200,7 @@ export default function App() {
   async function track() {
     setMsg(null);
     try {
-      const j = await api.track({ prompt: promptFrame, start: range[0], end: range[1], parts, mode });
+      const j = await api.track({ start: range[0], end: range[1], parts: parts.filter(hasPart), mode });
       lastVer.current = -1;
       setJob(j);
     } catch (e) { setMsg({ c: "red", t: e.message }); }
@@ -244,7 +246,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [n, parts, promptFrame, active, history]);
+  }, [n, parts, active, history]);
 
   // ---------------------------------------------------------------- render
   if (fatal) return <Alert color="red" m="xl" title={t("app.title")}>{t("app.serverDown", { error: fatal })}</Alert>;
@@ -305,22 +307,20 @@ export default function App() {
             <Text size="xs" c="dimmed">
               {tool === "points" ? t("prompt.hintPoints") : t("prompt.hintBox")}
             </Text>
-            <Text size="xs">
-              {t("prompt.frame")} {promptFrame === null ? t("prompt.noFrame") : (
-                <Button size="compact-xs" variant="subtle" onClick={() => setCur(promptFrame)}>{name(promptFrame)}</Button>)}
-            </Text>
-            {!promptHere && hasPrompt(parts) && (
-              <Alert p={6} color="yellow" fz="xs">{t("prompt.otherFrame")}</Alert>
-            )}
 
             <Divider label={t("prompt.parts")} labelPosition="left" />
             {parts.map((p, k) => (
-              <Paper key={k} withBorder p={6} onClick={() => setActive(k)}
+              <Paper key={k} withBorder p={6} onClick={() => selectPart(k)}
                      style={{ cursor: "pointer", borderColor: k === active ? PART_COLORS[k % PART_COLORS.length] : undefined,
                               borderWidth: k === active ? 2 : 1 }}>
                 <Group gap={6} wrap="nowrap">
                   <div style={{ width: 12, height: 12, borderRadius: 6, background: PART_COLORS[k % PART_COLORS.length] }} />
-                  <Text size="sm" style={{ flex: 1 }}>{t("prompt.part", { k: k + 1 })}</Text>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Text size="sm">{t("prompt.part", { k: k + 1 })}</Text>
+                    <Text size="xs" c={hasPart(p) && p.frame === cur ? "blue" : "dimmed"} truncate>
+                      {hasPart(p) ? name(p.frame) : t("prompt.noFrame")}
+                    </Text>
+                  </div>
                   <Badge size="xs" color="green" variant="light">+{p.points.filter((q) => q[2]).length}</Badge>
                   <Badge size="xs" color="red" variant="light">−{p.points.filter((q) => !q[2]).length}</Badge>
                   {p.box && <Badge size="xs" variant="light">{t("prompt.boxBadge")}</Badge>}
@@ -331,9 +331,8 @@ export default function App() {
               </Paper>
             ))}
             <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={addPart}>{t("prompt.addPart")}</Button>
-            <Text size="xs" c="dimmed">
-              {t("prompt.partsHint")}
-            </Text>
+            <Text size="xs" c="dimmed">{t("prompt.partsHint")}</Text>
+            <Text size="xs" c="dimmed">{t("prompt.framesHint")}</Text>
 
             <Group gap={6} grow>
               <Button size="xs" variant="default" leftSection={<IconArrowBackUp size={14} />} disabled={!history.length} onClick={undo}>
@@ -357,8 +356,7 @@ export default function App() {
 
             <Divider label={t("prompt.preview")} labelPosition="left" />
             <Switch size="xs" label={t("prompt.livePreview")} checked={autoPreview} onChange={(e) => setAutoPreview(e.currentTarget.checked)} />
-            <Button size="xs" variant="default" loading={previewBusy} disabled={!hasPrompt(parts) || running}
-                    onClick={() => { if (promptFrame !== null) { setCur(promptFrame); runPreview(); } }}>
+            <Button size="xs" variant="default" loading={previewBusy} disabled={!curParts.length || running} onClick={runPreview}>
               {t("prompt.previewNow")}
             </Button>
           </Stack>
@@ -377,9 +375,9 @@ export default function App() {
             {previewBusy && <Loader size="xs" />}
           </Group>
           <FrameCanvas src={api.frameUrl(cur)} width={info.width} height={info.height}
-                       mask={mask} preview={cur === promptFrame ? preview : null}
+                       mask={mask} preview={preview && preview.frame === cur ? preview.mask : null}
                        showMask={showMask} showPreview={showPreview} dim={dim}
-                       parts={parts} activePart={active} showPrompt={cur === promptFrame} tool={tool}
+                       parts={parts.map((p) => (p.frame === cur ? p : emptyPart()))} activePart={active} showPrompt tool={tool}
                        onPoint={addPoint} onBox={setBox} />
           {msg && (
             <Alert color={msg.c} p={8} m={6} withCloseButton onClose={() => setMsg(null)} fz="sm">{msg.t}</Alert>
@@ -405,13 +403,15 @@ export default function App() {
               {mode === "replace" ? t("track.hintReplace") : t("track.hintUnion")}
               {" "}{t("track.hintDirection")}
             </Text>
-            {promptFrame !== null && (promptFrame < range[0] || promptFrame > range[1]) && (
+            {frames.length > 1 && <Text size="xs" c="yellow">{t("track.passes", { count: frames.length })}</Text>}
+            {frames.some((f) => f < range[0] || f > range[1]) && (
               <Alert p={6} color="yellow" fz="xs">{t("track.outside")}</Alert>
             )}
             {running ? (
               <>
                 <Text size="xs">{job.stage === "tracking"
-                  ? t("track.tracking", { from: stem(job.phase_args.from), to: stem(job.phase_args.to), prompt: stem(job.phase_args.prompt) })
+                  ? t("track.tracking", { from: stem(job.phase_args.from), to: stem(job.phase_args.to),
+                      prompt: stem(job.phase_args.prompt) + (job.phase_args.groups > 1 ? ` (${job.phase_args.group}/${job.phase_args.groups})` : "") })
                   : job.stage === "loading" ? t("track.loading") : t("track.starting")}</Text>
                 <Progress value={job.total ? (100 * job.done) / job.total : 5} animated />
                 <Text size="xs" c="dimmed">{t("track.progress", { done: job.done, total: job.total || "?" })}</Text>
@@ -441,7 +441,7 @@ export default function App() {
               {info.runs.length > 0 && <Divider label={t("track.runs", { count: info.runs.length })} labelPosition="left" mt="xs" />}
               {info.runs.slice().reverse().map((r, k) => (
                 <Text key={k} size="xs" c={r.error ? "red" : "dimmed"}>
-                  {t("track.runLine", { from: stem(r.range[0]), to: stem(r.range[1]), prompt: stem(r.prompt_frame), count: r.parts.length,
+                  {t("track.runLine", { from: stem(r.range[0]), to: stem(r.range[1]), prompt: (r.prompt_frames || [r.prompt_frame]).map(stem).join(", "), count: r.parts.length,
                                         mode: r.mode === "union" ? t("track.modeUnion") : t("track.modeReplace") })}
                   {r.cov !== undefined ? ` · ${covText(t, r.cov)}` : r.coverage ? ` · ${r.coverage}` : ""}{r.error ? ` · ${r.error}` : ""}
                 </Text>
