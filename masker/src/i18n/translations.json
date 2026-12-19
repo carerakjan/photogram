@@ -1,0 +1,296 @@
+{
+  "ua": {
+    "app.connecting": "Підключення до сервера масок…",
+    "app.serverDown": "Сервер масок недоступний ({error}). Запусти: .\\photogram.ps1 masks",
+    "app.title": "Маски · SAM 2",
+    "common.cancel": "Скасувати",
+    "common.ok": "OK",
+    "cov.none": "масок немає",
+    "cov.summary": "мін {min}%, медіана {median}%, макс {max}%; кадрів < {lostPct}%: {lost}",
+    "frame.dim": "Затемнити фон",
+    "frame.drop": "різкий провал",
+    "frame.info": "кадр {i}/{n} · маска {pct}",
+    "frame.lost": "об'єкт втрачено",
+    "frame.mask": "Маска",
+    "frame.preview": "Прев'ю",
+    "msg.applied": "Маску кадру {frame} записано в чернетку.",
+    "msg.cleared": "Чернетку очищено.",
+    "msg.imported": {
+      "few": "Імпортовано {count} маски в чернетку.",
+      "many": "Імпортовано {count} масок у чернетку.",
+      "one": "Імпортовано {count} маску в чернетку.",
+      "other": "Імпортовано {count} маски в чернетку."
+    },
+    "msg.previewError": "Прев'ю: {error}",
+    "msg.promptMoved": "Точки перенесено на кадр {frame}. Ctrl+Z повертає попередні.",
+    "msg.savedBackup": "Попередні маски перенесено в {backup}.",
+    "msg.savedMasks": {
+      "few": "Збережено {count} маски в {out}.",
+      "many": "Збережено {count} масок у {out}.",
+      "one": "Збережено {count} маску в {out}.",
+      "other": "Збережено {count} маски в {out}."
+    },
+    "msg.savedMissing": {
+      "few": "{count} кадри без маски.",
+      "many": "{count} кадрів без маски.",
+      "one": "{count} кадр без маски.",
+      "other": "{count} кадру без маски."
+    },
+    "msg.trackDone": {
+      "few": "Готово: {count} кадри за {s} с; покриття {cov}",
+      "many": "Готово: {count} кадрів за {s} с; покриття {cov}",
+      "one": "Готово: {count} кадр за {s} с; покриття {cov}",
+      "other": "Готово: {count} кадру за {s} с; покриття {cov}"
+    },
+    "msg.trackFailed": "Трекінг не вдався: {error}",
+    "msg.trackStopped": {
+      "few": "Зупинено: {count} кадри за {s} с; покриття {cov}",
+      "many": "Зупинено: {count} кадрів за {s} с; покриття {cov}",
+      "one": "Зупинено: {count} кадр за {s} с; покриття {cov}",
+      "other": "Зупинено: {count} кадру за {s} с; покриття {cov}"
+    },
+    "msg.yoloError": "YOLO: {error}",
+    "msg.yoloNothing": "YOLO тут нічого не знайшов (він знає лише 80 класів COCO).",
+    "prompt.addPart": "Додати частину",
+    "prompt.apply": "Записати в цей кадр",
+    "prompt.applyHint": "Записати помаранчеве прев'ю як маску лише цього кадру, без трекінгу.",
+    "prompt.box": "Рамка",
+    "prompt.boxBadge": "рамка",
+    "prompt.clear": "Очистити точки",
+    "prompt.goThere": "Перейти",
+    "prompt.hintBox": "Протягни рамку навколо об'єкта (одна на частину).",
+    "prompt.hintPoints": "Клацай по об'єкту: ліва кнопка — об'єкт (+), права — фон (−). Вистачає 3–6 точок.",
+    "prompt.livePreview": "Живе прев'ю на цьому кадрі",
+    "prompt.onFrame": "Точки стоять на кадрі {frame}. Клік тут перенесе їх на цей кадр.",
+    "prompt.part": "Частина {k}",
+    "prompt.parts": "Частини (об'єднуються в одну маску)",
+    "prompt.partsHidden": "Частин: {count} (керування в розширеному режимі).",
+    "prompt.points": "Точки",
+    "prompt.preview": "Прев'ю",
+    "prompt.previewNow": "Прев'ю зараз",
+    "prompt.suggest": "Підказка",
+    "prompt.undo": "Відмінити",
+    "prompt.yolo": "Запропонувати рамку (YOLO)",
+    "prompt.yoloBox": "{cls} {conf}% · {area}% кадру",
+    "step.check": "3. Перевір проблемні кадри",
+    "step.prompt": "1. Познач об'єкт",
+    "step.save": "4. Збережи маски в workspace/masks",
+    "step.track": "2. Трекінг по кадрах",
+    "top.advanced": "Розширений режим",
+    "top.clearDraft": "Очистити чернетку",
+    "top.clearDraftText": "Видалити всі маски чернетки і журнал прогонів? workspace/masks не змінюється.",
+    "top.help": "Інструкція",
+    "top.import": "Імпорт {count} з workspace/masks",
+    "top.importText": {
+      "few": "Завантажити {count} маски з {out} у чернетку? Маски чернетки для тих самих кадрів буде замінено.",
+      "many": "Завантажити {count} масок з {out} у чернетку? Маски чернетки для тих самих кадрів буде замінено.",
+      "one": "Завантажити {count} маску з {out} у чернетку? Маску чернетки для того самого кадру буде замінено.",
+      "other": "Завантажити {count} маски з {out} у чернетку? Маски чернетки для тих самих кадрів буде замінено."
+    },
+    "top.importTitle": "Імпорт масок",
+    "top.language": "Мова",
+    "top.save": "Зберегти",
+    "top.saveBackup": {
+      "few": "Наявні там {count} маски спершу буде перенесено в папку _prev_.",
+      "many": "Наявні там {count} масок спершу буде перенесено в папку _prev_.",
+      "one": "Наявну там {count} маску спершу буде перенесено в папку _prev_.",
+      "other": "Наявні там {count} маски спершу буде перенесено в папку _prev_."
+    },
+    "top.saveLost": "Кадрів із покриттям менше {pct}%: {count}.",
+    "top.saveMissing": {
+      "few": "{count} кадри без маски підуть в OpenMVS цілими.",
+      "many": "{count} кадрів без маски підуть в OpenMVS цілими.",
+      "one": "{count} кадр без маски піде в OpenMVS цілим.",
+      "other": "{count} кадру без маски підуть в OpenMVS цілими."
+    },
+    "top.saveText": {
+      "few": "Записати {count} маски в {out}.",
+      "many": "Записати {count} масок у {out}.",
+      "one": "Записати {count} маску в {out}.",
+      "other": "Записати {count} маски в {out}."
+    },
+    "top.saveTitle": "Збереження масок",
+    "top.stats": {
+      "few": "{count} кадри {w}×{h} · чернетка {drafted}/{count}",
+      "many": "{count} кадрів {w}×{h} · чернетка {drafted}/{count}",
+      "one": "{count} кадр {w}×{h} · чернетка {drafted}/{count}",
+      "other": "{count} кадру {w}×{h} · чернетка {drafted}/{count}"
+    },
+    "top.themeDark": "Темна тема",
+    "top.themeLight": "Світла тема",
+    "track.all": "Усі",
+    "track.allFrames": "Діапазон: усі кадри ({count})",
+    "track.fromHere": "Звідси",
+    "track.loading": "завантаження SAM 2",
+    "track.modeReplace": "заміна",
+    "track.modeUnion": "додавання",
+    "track.needPrompt": "Спершу постав точки на об'єкт (крок 1).",
+    "track.noMasks": "Масок ще немає. Постав точки на кадрі, де видно весь об'єкт, і натисни «Трекінг».",
+    "track.noProblems": "Втрачених кадрів і різких провалів немає.",
+    "track.outside": "Кадр з точками поза діапазоном: діапазон буде розширено до нього.",
+    "track.problemsHint": "Клікни рядок: відкриється кадр. Постав там точки і запусти трекінг — він пройде тільки цей відрізок.",
+    "track.progress": "{done}/{total} кадрів",
+    "track.range": {
+      "few": "Діапазон: {from} … {to} ({count} кадри)",
+      "many": "Діапазон: {from} … {to} ({count} кадрів)",
+      "one": "Діапазон: {from} … {to} ({count} кадр)",
+      "other": "Діапазон: {from} … {to} ({count} кадру)"
+    },
+    "track.replace": "Замінити маски",
+    "track.run": {
+      "few": "Трекінг: {count} кадри",
+      "many": "Трекінг: {count} кадрів",
+      "one": "Трекінг: {count} кадр",
+      "other": "Трекінг: {count} кадру"
+    },
+    "track.runLine": {
+      "few": "{from}…{to} від {prompt}, {count} частини, {mode}",
+      "many": "{from}…{to} від {prompt}, {count} частин, {mode}",
+      "one": "{from}…{to} від {prompt}, {count} частина, {mode}",
+      "other": "{from}…{to} від {prompt}, {count} частини, {mode}"
+    },
+    "track.runs": "Прогони ({count})",
+    "track.segDrop": "провал",
+    "track.segLost": "втрачено",
+    "track.starting": "запуск…",
+    "track.stop": "Стоп",
+    "track.stopping": "Зупинка…",
+    "track.tracking": "трекінг {from}..{to} від {prompt}",
+    "track.union": "Додати до масок",
+    "track.upToHere": "До цього"
+  },
+  "en": {
+    "app.connecting": "Connecting to the mask server…",
+    "app.serverDown": "Mask server not reachable ({error}). Start it: .\\photogram.ps1 masks",
+    "app.title": "Masks · SAM 2",
+    "common.cancel": "Cancel",
+    "common.ok": "OK",
+    "cov.none": "no masks",
+    "cov.summary": "min {min}%, median {median}%, max {max}%; frames < {lostPct}%: {lost}",
+    "frame.dim": "Dim background",
+    "frame.drop": "sudden drop",
+    "frame.info": "frame {i}/{n} · mask {pct}",
+    "frame.lost": "object lost",
+    "frame.mask": "Mask",
+    "frame.preview": "Preview",
+    "msg.applied": "Mask of {frame} written to the draft.",
+    "msg.cleared": "Draft cleared.",
+    "msg.imported": {
+      "one": "Imported {count} mask into the draft.",
+      "other": "Imported {count} masks into the draft."
+    },
+    "msg.previewError": "Preview: {error}",
+    "msg.promptMoved": "The points moved to {frame}. Ctrl+Z brings the previous ones back.",
+    "msg.savedBackup": "Previous masks moved to {backup}.",
+    "msg.savedMasks": {
+      "one": "Saved {count} mask to {out}.",
+      "other": "Saved {count} masks to {out}."
+    },
+    "msg.savedMissing": {
+      "one": "{count} frame without a mask.",
+      "other": "{count} frames without a mask."
+    },
+    "msg.trackDone": {
+      "one": "Done: {count} frame in {s} s; coverage {cov}",
+      "other": "Done: {count} frames in {s} s; coverage {cov}"
+    },
+    "msg.trackFailed": "Track failed: {error}",
+    "msg.trackStopped": {
+      "one": "Stopped: {count} frame in {s} s; coverage {cov}",
+      "other": "Stopped: {count} frames in {s} s; coverage {cov}"
+    },
+    "msg.yoloError": "YOLO: {error}",
+    "msg.yoloNothing": "YOLO found nothing here (it knows 80 COCO classes only).",
+    "prompt.addPart": "Add part",
+    "prompt.apply": "Write to this frame",
+    "prompt.applyHint": "Write the orange preview as the mask of this frame only, without tracking.",
+    "prompt.box": "Box",
+    "prompt.boxBadge": "box",
+    "prompt.clear": "Clear points",
+    "prompt.goThere": "Go there",
+    "prompt.hintBox": "Drag a box around the object (one per part).",
+    "prompt.hintPoints": "Click the object: left button = object (+), right = background (−). 3–6 points are enough.",
+    "prompt.livePreview": "Live preview on this frame",
+    "prompt.onFrame": "The points are on frame {frame}. A click here moves them to this frame.",
+    "prompt.part": "Part {k}",
+    "prompt.parts": "Parts (joined into one mask)",
+    "prompt.partsHidden": "Parts: {count} (edit them in advanced mode).",
+    "prompt.points": "Points",
+    "prompt.preview": "Preview",
+    "prompt.previewNow": "Preview now",
+    "prompt.suggest": "Suggest",
+    "prompt.undo": "Undo",
+    "prompt.yolo": "Suggest box (YOLO)",
+    "prompt.yoloBox": "{cls} {conf}% · {area}% of frame",
+    "step.check": "3. Check problem frames",
+    "step.prompt": "1. Mark the object",
+    "step.save": "4. Save the masks to workspace/masks",
+    "step.track": "2. Track through the frames",
+    "top.advanced": "Advanced mode",
+    "top.clearDraft": "Clear draft",
+    "top.clearDraftText": "Delete all draft masks and the run log? workspace/masks is not touched.",
+    "top.help": "Manual",
+    "top.import": "Import {count} from workspace/masks",
+    "top.importText": {
+      "one": "Load {count} mask from {out} into the draft? The draft mask of the same frame is replaced.",
+      "other": "Load {count} masks from {out} into the draft? Draft masks of the same frames are replaced."
+    },
+    "top.importTitle": "Import masks",
+    "top.language": "Language",
+    "top.save": "Save",
+    "top.saveBackup": {
+      "one": "The {count} mask there now is moved to a _prev_ folder first.",
+      "other": "The {count} masks there now are moved to a _prev_ folder first."
+    },
+    "top.saveLost": "Frames below {pct}%: {count}.",
+    "top.saveMissing": {
+      "one": "{count} frame has no mask and goes to OpenMVS whole.",
+      "other": "{count} frames have no mask and go to OpenMVS whole."
+    },
+    "top.saveText": {
+      "one": "Write {count} mask to {out}.",
+      "other": "Write {count} masks to {out}."
+    },
+    "top.saveTitle": "Save masks",
+    "top.stats": {
+      "one": "{count} frame {w}×{h} · draft {drafted}/{count}",
+      "other": "{count} frames {w}×{h} · draft {drafted}/{count}"
+    },
+    "top.themeDark": "Dark theme",
+    "top.themeLight": "Light theme",
+    "track.all": "All",
+    "track.allFrames": "Range: all frames ({count})",
+    "track.fromHere": "From here",
+    "track.loading": "loading SAM 2",
+    "track.modeReplace": "replace",
+    "track.modeUnion": "union",
+    "track.needPrompt": "Put points on the object first (step 1).",
+    "track.noMasks": "No masks yet. Put points on a frame where the whole object is visible and press Track.",
+    "track.noProblems": "No lost frames or sudden drops.",
+    "track.outside": "The frame with the points is outside the range: the range is extended to it.",
+    "track.problemsHint": "Click a row to open the frame. Put points there and track: only that stretch is tracked.",
+    "track.progress": "{done}/{total} frames",
+    "track.range": {
+      "one": "Range: {from} … {to} ({count} frame)",
+      "other": "Range: {from} … {to} ({count} frames)"
+    },
+    "track.replace": "Replace masks",
+    "track.run": {
+      "one": "Track {count} frame",
+      "other": "Track {count} frames"
+    },
+    "track.runLine": {
+      "one": "{from}…{to} from {prompt}, {count} part, {mode}",
+      "other": "{from}…{to} from {prompt}, {count} parts, {mode}"
+    },
+    "track.runs": "Runs ({count})",
+    "track.segDrop": "drop",
+    "track.segLost": "lost",
+    "track.starting": "starting…",
+    "track.stop": "Stop",
+    "track.stopping": "Stopping…",
+    "track.tracking": "tracking {from}..{to} from {prompt}",
+    "track.union": "Add to masks",
+    "track.upToHere": "Up to here"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "photogram-masker",
+  "private": true,
+  "scripts": {
+    "start": "webpack serve --mode development --open",
+    "build": "webpack --mode production",
+    "prebuild": "node scripts/i18n.js check",
+    "i18n": "node scripts/i18n.js"
+  },
+  "dependencies": {
+    "@mantine/core": "^7.2.0",
+    "@mantine/hooks": "^7.2.0",
+    "@tabler/icons-react": "^2.47.0",
+    "marked": "^18.4.2",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.26.0",
+    "@babel/preset-env": "^7.26.0",
+    "@babel/preset-react": "^7.28.5",
+    "babel-loader": "^9.2.0",
+    "css-loader": "^7.1.2",
+    "style-loader": "^4.0.0",
+    "webpack": "5.103.0",
+    "webpack-cli": "^5.1.4",
+    "webpack-dev-server": "^5.1.0"
+  }
+}

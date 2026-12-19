@@ -17,14 +17,15 @@
   .\photogram.ps1 frames input\video\boat.mp4 -Factor 4
   .\photogram.ps1 colmap
   .\photogram.ps1 colmap -Cpu
-  .\photogram.ps1 openmvs
+  .\photogram.ps1 masks              (mask UI: SAM 2 in the browser, http://localhost:8765)
+  .\photogram.ps1 openmvs -MaskPath workspace\masks
   .\photogram.ps1 txt
   .\photogram.ps1 gpu
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0, Mandatory = $true)]
-    [ValidateSet('setup', 'gpu', 'frames', 'colmap', 'txt', 'openmvs', 'all')]
+    [ValidateSet('setup', 'gpu', 'frames', 'colmap', 'txt', 'masks', 'openmvs', 'all')]
     [string]$Command,
 
     [Parameter(Position = 1)]
@@ -67,7 +68,9 @@ param(
 
     [string]$ColmapImage = $(if ($env:COLMAP_IMAGE) { $env:COLMAP_IMAGE } else { 'colmap/colmap:latest' }),
     [string]$OpenMvsImage = $(if ($env:OPENMVS_IMAGE) { $env:OPENMVS_IMAGE } else { '' }),  # default: openmvs:cuda, or openmvs:stable with -Cpu
-    [string]$FfmpegImage = $(if ($env:FFMPEG_IMAGE) { $env:FFMPEG_IMAGE } else { 'jrottenberg/ffmpeg:9.1-ubuntu2404' })
+    [string]$FfmpegImage = $(if ($env:FFMPEG_IMAGE) { $env:FFMPEG_IMAGE } else { 'jrottenberg/ffmpeg:9.1-ubuntu2404' }),
+    [string]$MaskImage = $(if ($env:MASK_IMAGE) { $env:MASK_IMAGE } else { 'ultralytics/ultralytics:latest' }),
+    [int]$MaskPort = 8765               # mask UI: http://localhost:<port>
 )
 
 $ErrorActionPreference = 'Stop'
@@ -101,7 +104,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
     $distro = $Matches[2]
     $linuxRoot = '/' + ($Matches[3] -replace '\\', '/')
     $map = @{ setup = '0_build_docker_images.sh'; frames = '1_extract_frames.sh'; colmap = '2_run_colmap.sh';
-              txt = '3_convert_bin_to_txt.sh'; openmvs = '4_run_openmvs.sh'; all = 'run_all.sh' }
+              txt = '3_convert_bin_to_txt.sh'; openmvs = '4_run_openmvs.sh'; all = 'run_all.sh'; masks = 'mask_ui.sh' }
     if ($Command -eq 'gpu') {
         & docker run --rm --gpus all $ColmapImage nvidia-smi
         exit $LASTEXITCODE
@@ -112,7 +115,8 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
               "OPENMVS_FROM=$OpenMvsFrom", "MASK_PATH=$($MaskPath -replace '\\', '/')","MESH_MIN_POINT_DIST=$MeshMinPointDistStr",
               "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
               "MESH_CLEANUP=$([int](-not $NoMeshCleanup))", "CLEAN_MIN_RATIO=$CleanRatioStr",
-              "COLMAP_IMAGE=$ColmapImage", "OPENMVS_IMAGE=$OpenMvsImage", "FFMPEG_IMAGE=$FfmpegImage")
+              "COLMAP_IMAGE=$ColmapImage", "OPENMVS_IMAGE=$OpenMvsImage", "FFMPEG_IMAGE=$FfmpegImage",
+              "MASK_IMAGE=$MaskImage", "MASK_PORT=$MaskPort")
     if ($Factor -gt 0) { $envs += "FACTOR=$Factor" }
     if ($ProjectDir) {
         if ($Root -match '^\\\\wsl(\$|\.localhost)\\[^\\]+\\(.*)$') { $envs += ('PROJECT_DIR=/' + ($Matches[2] -replace '\\', '/')) }
@@ -541,8 +545,35 @@ function Step-OpenMvs {
     Banner 'OpenMVS done: workspace\output\model.obj'
 }
 
+function Step-Masks {
+    # Mask UI: SAM 2 server (ultralytics container, GPU) + the browser app from masker/.
+    # Draft masks live in workspace\masks_ui; Save in the UI writes them to the mask folder
+    # (workspace\masks, or -MaskPath) that OpenMVS reads, moving the old masks to <folder>_prev_<time>.
+    $ws = Join-Path $Root 'workspace'
+    if (-not (Test-Path (Join-Path $ws 'dense\images'))) { throw 'workspace\dense\images not found. Run: .\photogram.ps1 colmap' }
+    $out = if ($MaskPath) { $MaskPath } else { 'workspace\masks' }
+    $outInContainer = '/data/' + ($out.Trim('\', '/') -replace '\\', '/')
+    $static = '/repo/masker/public'
+    if (-not (Test-Path (Join-Path $RepoRoot 'masker\public\dist\bundle.js'))) {
+        Write-Host '[!] masker\public\dist\bundle.js not built: cd masker; npm install; npm run build'
+        Write-Host '    (or use the dev server: cd masker; npm start -> http://localhost:3001)'
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $ws 'models'), (Join-Path $ws 'masks_ui') | Out-Null
+    Banner "Mask UI (SAM 2, $MaskImage) -> http://localhost:$MaskPort"
+    Write-Host "[i] Draft: workspace\masks_ui. Save writes to $out. Stop: Ctrl+C (or docker stop photogram-masks)."
+    # A container left from an interrupted run would hold the port.
+    if (& docker ps -aq --filter 'name=^photogram-masks$') { & docker rm -f photogram-masks | Out-Null }
+    # -it so Ctrl+C reaches the server and the container stops (without a TTY it keeps running).
+    $tty = if (-not [Console]::IsInputRedirected) { @('-it') } else { @() }
+    Invoke-Docker (@('run', '--rm', '--name', 'photogram-masks') + $tty + $GpuArgs + @('--shm-size=4g',
+        '-p', "${MaskPort}:8765", '-v', "${Root}:/data", '-v', "${RepoRoot}:/repo:ro", '-w', '/data/workspace/models',
+        $MaskImage, 'python3', '/repo/scripts/masks/mask_server.py', '--images', '/data/workspace/dense/images',
+        '--work', '/data/workspace/masks_ui', '--out', $outInContainer, '--static', $static))
+}
+
 switch ($Command) {
     'setup'   { Step-Setup }
+    'masks'   { Step-Masks }
     'gpu'     { Step-Gpu }
     'frames'  { Step-Frames }
     'colmap'  { Step-Colmap }

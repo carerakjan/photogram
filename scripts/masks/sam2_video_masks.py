@@ -23,27 +23,9 @@ import cv2
 import numpy as np
 
 
-LOST_COVER = 0.08  # a mask smaller than this share of the frame = the tracker probably lost the object
-
-
-def parse_points(s):
-    pts, labels = [], []
-    for item in s.split(";"):
-        item = item.strip()
-        if not item:
-            continue
-        x, y, lab = (float(v) for v in item.split(","))
-        pts.append([x, y])
-        labels.append(int(lab))
-    return pts, labels
-
-
-def largest_component(mask):
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    if n <= 2:
-        return mask
-    best = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    return np.where(lab == best, 255, 0).astype(np.uint8)
+# Shared with the mask UI server (mask_server.py), so CLI and UI masks are made the same way.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sam2_core import LOST_COVER, largest_component, parse_points  # noqa: E402
 
 
 def main():
