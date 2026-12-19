@@ -13,34 +13,36 @@ import {
 } from "@tabler/icons-react";
 
 import viewerCore from "../viewer/viewerCore";
+import { useI18n } from "../i18n";
 
 export function CropMenu() {
+    const { t } = useI18n();
     return (
         <Menu position="bottom-start" withinPortal>
             <Menu.Target>
                 <Button
                     variant="subtle"
-                    radius="md"IconArrowBackUp
+                    radius="md"
                     leftSection={<IconCrop size={18} />}
                 >
-                    Crop
+                    {t("crop.menu")}
                 </Button>
             </Menu.Target>
 
             <Menu.Dropdown>
-                <Menu.Label>Crop Tools</Menu.Label>
+                <Menu.Label>{t("crop.tools")}</Menu.Label>
                 <Menu.Item
                     leftSection={<IconCrop size={16} />}
                     onClick={() => viewerCore.startCrop()}
                 >
-                    Start Crop
+                    {t("crop.start")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconCheck size={16} />}
                     onClick={() => viewerCore.finishCrop()}
                 >
-                    Apply Crop
+                    {t("crop.apply")}
                 </Menu.Item>
 
 
@@ -48,42 +50,42 @@ export function CropMenu() {
                     leftSection={<IconArrowsMove size={14} />}
                     onClick={() => viewerCore.cropTranslate()}
                 >
-                    Move Crop Box
+                    {t("crop.moveBox")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconResize size={14} />}
                     onClick={() => viewerCore.cropScale()}
                 >
-                    Scale Crop Box
+                    {t("crop.scaleBox")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconArrowBackUp size={16} />}
                     onClick={() => viewerCore.undoCrop()}
                 >
-                    Undo Last Crop
+                    {t("crop.undo")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconLayersSubtract size={16} />}
                     onClick={() => viewerCore.groundCutStart()}
                 >
-                    Cut Ground...
+                    {t("crop.groundCut")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconClick size={16} />}
                     onClick={() => viewerCore.selectStart()}
                 >
-                    Select &amp; Delete...
+                    {t("crop.select")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconFlipVertical size={16} />}
                     onClick={() => viewerCore.mirrorStart()}
                 >
-                    Mirror by Symmetry...
+                    {t("crop.mirror")}
                 </Menu.Item>
 
                 <Divider />
@@ -93,7 +95,7 @@ export function CropMenu() {
                     leftSection={<IconX size={16} />}
                     onClick={() => viewerCore.cancelCrop()}
                 >
-                    Cancel
+                    {t("common.cancel")}
                 </Menu.Item>
 
             </Menu.Dropdown>

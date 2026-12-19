@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Paper, Slider, Group, Button, Text, Stack } from "@mantine/core";
 
 import viewerCore, { viewerEvents } from "../viewer/viewerCore";
+import { useI18n } from "../i18n";
 
 /**
  * Fine alignment of the model to the measure box: three sliders rotate the model about the
@@ -13,6 +14,7 @@ const ZERO = { roll: 0, pitch: 0, yaw: 0 };
 const RANGE = 20;
 
 export function AlignPanel() {
+    const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [a, setA] = useState(ZERO);
 
@@ -55,29 +57,29 @@ export function AlignPanel() {
     return (
         <Paper shadow="md" p="sm" radius="md" withBorder
             style={{ position: "fixed", top: 72, right: 16, width: 280, zIndex: 300 }}>
-            <Text size="sm" fw={600}>Align Model to Box</Text>
+            <Text size="sm" fw={600}>{t("align.title")}</Text>
             <Text size="xs" c="dimmed" mb={6}>
-                Level the object against the box edges in each view, then Fit box.
+                {t("align.hint")}
             </Text>
             <Stack gap={0}>
-                {row("pitch", "Pitch", "side", "Side view")}
-                {row("roll", "Roll", "front", "Front view")}
-                {row("yaw", "Yaw", "top", "Top view")}
+                {row("pitch", t("align.pitch"), "side", t("align.sideView"))}
+                {row("roll", t("align.roll"), "front", t("align.frontView"))}
+                {row("yaw", t("align.yaw"), "top", t("align.topView"))}
             </Stack>
             <Group gap={4} mb={8}>
                 <Button size="compact-xs" variant="default" onClick={() => viewerCore.viewAlongMeasureBox("persp")}>
-                    Perspective
+                    {t("align.perspective")}
                 </Button>
                 <Button size="compact-xs" variant="subtle" onClick={() => { setA(ZERO); viewerCore.alignSet(0, 0, 0); }}>
-                    Reset
+                    {t("common.reset")}
                 </Button>
                 <Button size="compact-xs" variant="light" onClick={() => viewerCore.alignFitBox()}>
-                    Fit box
+                    {t("align.fitBox")}
                 </Button>
             </Group>
             <Group justify="flex-end" gap="xs">
-                <Button variant="default" size="xs" onClick={() => viewerCore.alignCancel()}>Cancel</Button>
-                <Button size="xs" onClick={() => viewerCore.alignApply()}>Apply</Button>
+                <Button variant="default" size="xs" onClick={() => viewerCore.alignCancel()}>{t("common.cancel")}</Button>
+                <Button size="xs" onClick={() => viewerCore.alignApply()}>{t("common.apply")}</Button>
             </Group>
         </Paper>
     );

@@ -338,7 +338,7 @@ const viewerCore = {
         pushState("ground-cut");
         const info = prepareGroundCut();
         if (!info) {
-            viewerEvents.emit("groundCut:error", "No near-horizontal ground plane found");
+            viewerEvents.emit("groundCut:error", "noGroundPlane");  // error code, the UI shows its own text
             return null;
         }
         const { renderer, scene } = getSceneState();

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Paper, Slider, Group, Button, Text, Badge } from "@mantine/core";
 
 import viewerCore, { viewerEvents } from "../viewer/viewerCore";
+import { useI18n } from "../i18n";
 
 /**
  * Complete a one-sided capture by symmetry. The symmetry plane (orange sheet) is found
@@ -10,6 +11,7 @@ import viewerCore, { viewerEvents } from "../viewer/viewerCore";
  * the plane is an estimate (assumes a symmetric object; asymmetric parts are reflected too).
  */
 export function MirrorPanel() {
+    const { t } = useI18n();
     const [st, setSt] = useState(null);   // { angleDeg, d, score, dRange }
     const [adj, setAdj] = useState({ a: 0, d: 0 });
 
@@ -32,45 +34,44 @@ export function MirrorPanel() {
     const set = (next) => { setAdj(next); viewerCore.mirrorSet(next.a, next.d); };
     const span = st.dRange || 1;
     const pct = Math.round(100 * st.score);
-    const q = pct >= 60 ? { c: "green", t: "good match" } : pct >= 35 ? { c: "yellow", t: "fair" } : { c: "red", t: "weak — adjust" };
+    const q = pct >= 60 ? { c: "green", t: t("mirror.good") } : pct >= 35 ? { c: "yellow", t: t("mirror.fair") } : { c: "red", t: t("mirror.weak") };
 
     return (
         <Paper shadow="md" p="sm" radius="md" withBorder
             style={{ position: "fixed", top: 72, right: 16, width: 300, zIndex: 300 }}>
-            <Text size="sm" fw={600}>Mirror by symmetry</Text>
+            <Text size="sm" fw={600}>{t("mirror.title")}</Text>
             <Text size="xs" c="dimmed" mb={6}>
-                Orange = symmetry plane (found automatically), blue = reflected half. Check from the
-                top view that the plane runs along the centre line (keel / deck axis).
+                {t("mirror.hint")}
             </Text>
             <Group justify="space-between" mb={4}>
-                <Text size="xs">Reflected points landing on the model: <b>{pct}%</b></Text>
+                <Text size="xs">{t("mirror.landing")} <b>{pct}%</b></Text>
                 <Badge size="sm" color={q.c} variant="light">{q.t}</Badge>
             </Group>
 
             <Group justify="space-between" mb={2}>
-                <Text size="xs" fw={600}>Angle</Text>
+                <Text size="xs" fw={600}>{t("mirror.angle")}</Text>
                 <Text size="xs" c="dimmed">{adj.a >= 0 ? "+" : ""}{adj.a.toFixed(1)}°</Text>
             </Group>
             <Slider size="sm" min={-15} max={15} step={0.1} value={adj.a} label={(v) => `${v.toFixed(1)}°`}
                 onChange={(v) => set({ ...adj, a: v })} mb={8} />
 
             <Group justify="space-between" mb={2}>
-                <Text size="xs" fw={600}>Offset</Text>
-                <Text size="xs" c="dimmed">{(100 * adj.d / span).toFixed(1)}% of width</Text>
+                <Text size="xs" fw={600}>{t("mirror.offset")}</Text>
+                <Text size="xs" c="dimmed">{t("mirror.ofWidth", { pct: (100 * adj.d / span).toFixed(1) })}</Text>
             </Group>
             <Slider size="sm" min={-0.25 * span} max={0.25 * span} step={span / 1000} value={adj.d}
                 label={(v) => `${(100 * v / span).toFixed(1)}%`}
                 onChange={(v) => set({ ...adj, d: v })} mb={8} />
 
             <Group gap={4} mb={8}>
-                <Button size="compact-xs" variant="subtle" onClick={() => set({ a: 0, d: 0 })}>Auto result</Button>
+                <Button size="compact-xs" variant="subtle" onClick={() => set({ a: 0, d: 0 })}>{t("mirror.auto")}</Button>
             </Group>
             <Text size="xs" c="orange" mb={6}>
-                Size across the plane after Apply is an ESTIMATE (assumes symmetry).
+                {t("mirror.estimate")}
             </Text>
             <Group justify="flex-end" gap="xs">
-                <Button variant="default" size="xs" onClick={() => viewerCore.mirrorCancel()}>Cancel</Button>
-                <Button size="xs" onClick={() => viewerCore.mirrorApply()}>Apply</Button>
+                <Button variant="default" size="xs" onClick={() => viewerCore.mirrorCancel()}>{t("common.cancel")}</Button>
+                <Button size="xs" onClick={() => viewerCore.mirrorApply()}>{t("common.apply")}</Button>
             </Group>
         </Paper>
     );

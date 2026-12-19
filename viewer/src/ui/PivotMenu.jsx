@@ -8,8 +8,10 @@ import {
 } from "@tabler/icons-react";
 import React, { useState } from "react";
 import viewerCore from "../viewer/viewerCore";
+import { useI18n } from "../i18n";
 
 export function PivotMenu() {
+    const { t } = useI18n();
 
     const [step, setStep] = useState(0.1); // значення кроку підняття/опускання
 
@@ -21,7 +23,7 @@ export function PivotMenu() {
         >
             <Menu.Target>
                 <Button variant="subtle" leftSection={<IconTarget size={16} />}>
-                    Pivot
+                    {t("pivot.menu")}
                 </Button>
             </Menu.Target>
 
@@ -31,7 +33,7 @@ export function PivotMenu() {
                 <Menu.Item>
                     <NumberInput
                         size="xs"
-                        label="Step"
+                        label={t("pivot.step")}
                         value={step}
                         min={0.001}
                         precision={3}
@@ -48,7 +50,7 @@ export function PivotMenu() {
                     leftSection={<IconCrosshair size={16} />}
                     onClick={() => viewerCore.enablePivotMode()}
                 >
-                    Set Pivot
+                    {t("pivot.set")}
                 </Menu.Item>
 
                 <Menu.Item
@@ -58,7 +60,7 @@ export function PivotMenu() {
                     onMouseLeave={() => viewerCore.pivotMoveHoldStop()}
                     onClick={() => viewerCore.movePivot(step)}   // звичайний один крок
                 >
-                    Pivot Up
+                    {t("pivot.up")}
                 </Menu.Item>
 
                 <Menu.Item
@@ -68,14 +70,14 @@ export function PivotMenu() {
                     onMouseLeave={() => viewerCore.pivotMoveHoldStop()}
                     onClick={() => viewerCore.movePivot(-step)}
                 >
-                    Pivot Down
+                    {t("pivot.down")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconRefresh size={16} />}
                     onClick={() => viewerCore.flatten()}
                     >
-                    Flatten
+                    {t("pivot.flatten")}
                 </Menu.Item>
 
 
