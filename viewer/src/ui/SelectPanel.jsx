@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Paper, SegmentedControl, Group, Button, Text } from "@mantine/core";
 
 import viewerCore, { viewerEvents } from "../viewer/viewerCore";
+import { useI18n } from "../i18n";
 
 /**
  * Select & Delete panel. Fragment: click selects the whole connected piece.
@@ -9,6 +10,7 @@ import viewerCore, { viewerEvents } from "../viewer/viewerCore";
  * Selection is shown in red; Delete (button or key) removes it, Undo restores.
  */
 export function SelectPanel() {
+    const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [mode, setMode] = useState("fragment");
     const [count, setCount] = useState(0);
@@ -33,28 +35,28 @@ export function SelectPanel() {
         <Paper shadow="md" p="md" radius="md" withBorder
             style={{ position: "fixed", bottom: 24, left: "50%", transform: "translateX(-50%)", width: 480, zIndex: 300 }}>
             <Group justify="space-between" mb="xs">
-                <Text size="sm" fw={600}>Select &amp; Delete</Text>
+                <Text size="sm" fw={600}>{t("select.title")}</Text>
                 <SegmentedControl size="xs" value={mode}
                     onChange={(m) => { setMode(m); viewerCore.selectMode(m); }}
-                    data={[{ value: "fragment", label: "Fragment (click)" }, { value: "box", label: "Box (drag)" }]} />
+                    data={[{ value: "fragment", label: t("select.fragment") }, { value: "box", label: t("select.box") }]} />
             </Group>
             <Text size="xs" c="dimmed" mb="sm">
                 {mode === "fragment"
-                    ? "Click a piece to select it whole (floating fragments, ground patches). Drag still orbits."
-                    : "Drag a rectangle; everything inside is selected, also behind the model. Orbit: right mouse button."}
-                {" "}Shift adds, Ctrl subtracts, Esc clears.
+                    ? t("select.hintFragment")
+                    : t("select.hintBox")}
+                {" "}{t("select.keys")}
             </Text>
             <Group justify="space-between">
-                <Text size="sm">Selected: <b>{count.toLocaleString()}</b> triangles</Text>
+                <Text size="sm">{t("select.selected")} <b>{count.toLocaleString()}</b></Text>
                 <Group gap="xs">
                     <Button variant="default" size="xs" onClick={() => viewerCore.selectClear()} disabled={!count}>
-                        Clear
+                        {t("select.clear")}
                     </Button>
                     <Button color="red" size="xs" onClick={() => viewerCore.selectDelete()} disabled={!count}>
-                        Delete
+                        {t("select.delete")}
                     </Button>
                     <Button variant="light" size="xs" onClick={() => viewerCore.selectDone()}>
-                        Done
+                        {t("select.done")}
                     </Button>
                 </Group>
             </Group>

@@ -18,6 +18,7 @@
   .\photogram.ps1 colmap
   .\photogram.ps1 colmap -Cpu
   .\photogram.ps1 masks              (mask UI: SAM 2 in the browser, http://localhost:8765)
+  .\photogram.ps1 viewer             (3D viewer / editor, http://localhost:8080)
   .\photogram.ps1 openmvs -MaskPath workspace\masks
   .\photogram.ps1 txt
   .\photogram.ps1 gpu
@@ -25,7 +26,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0, Mandatory = $true)]
-    [ValidateSet('setup', 'gpu', 'frames', 'colmap', 'txt', 'masks', 'openmvs', 'all')]
+    [ValidateSet('setup', 'gpu', 'frames', 'colmap', 'txt', 'masks', 'openmvs', 'viewer', 'all')]
     [string]$Command,
 
     [Parameter(Position = 1)]
@@ -70,7 +71,9 @@ param(
     [string]$OpenMvsImage = $(if ($env:OPENMVS_IMAGE) { $env:OPENMVS_IMAGE } else { '' }),  # default: openmvs:cuda, or openmvs:stable with -Cpu
     [string]$FfmpegImage = $(if ($env:FFMPEG_IMAGE) { $env:FFMPEG_IMAGE } else { 'jrottenberg/ffmpeg:9.1-ubuntu2404' }),
     [string]$MaskImage = $(if ($env:MASK_IMAGE) { $env:MASK_IMAGE } else { 'ultralytics/ultralytics:latest' }),
-    [int]$MaskPort = 8765               # mask UI: http://localhost:<port>
+    [int]$MaskPort = 8765,              # mask UI: http://localhost:<port>
+    [string]$ViewerImage = $(if ($env:VIEWER_IMAGE) { $env:VIEWER_IMAGE } else { 'nginx:alpine' }),
+    [int]$ViewerPort = 8080             # viewer: http://localhost:<port>
 )
 
 $ErrorActionPreference = 'Stop'
@@ -104,7 +107,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
     $distro = $Matches[2]
     $linuxRoot = '/' + ($Matches[3] -replace '\\', '/')
     $map = @{ setup = '0_build_docker_images.sh'; frames = '1_extract_frames.sh'; colmap = '2_run_colmap.sh';
-              txt = '3_convert_bin_to_txt.sh'; openmvs = '4_run_openmvs.sh'; all = 'run_all.sh'; masks = 'mask_ui.sh' }
+              txt = '3_convert_bin_to_txt.sh'; openmvs = '4_run_openmvs.sh'; all = 'run_all.sh'; masks = 'mask_ui.sh'; viewer = 'run_viewer.sh' }
     if ($Command -eq 'gpu') {
         & docker run --rm --gpus all $ColmapImage nvidia-smi
         exit $LASTEXITCODE
@@ -116,7 +119,7 @@ if ($RepoRoot -match '^\\\\wsl(\$|\.localhost)\\([^\\]+)\\(.*)$') {
               "MESH_FREE_SPACE=$([int][bool]$MeshFreeSpace)",
               "MESH_CLEANUP=$([int](-not $NoMeshCleanup))", "CLEAN_MIN_RATIO=$CleanRatioStr",
               "COLMAP_IMAGE=$ColmapImage", "OPENMVS_IMAGE=$OpenMvsImage", "FFMPEG_IMAGE=$FfmpegImage",
-              "MASK_IMAGE=$MaskImage", "MASK_PORT=$MaskPort")
+              "MASK_IMAGE=$MaskImage", "MASK_PORT=$MaskPort", "VIEWER_IMAGE=$ViewerImage", "VIEWER_PORT=$ViewerPort")
     if ($Factor -gt 0) { $envs += "FACTOR=$Factor" }
     if ($ProjectDir) {
         if ($Root -match '^\\\\wsl(\$|\.localhost)\\[^\\]+\\(.*)$') { $envs += ('PROJECT_DIR=/' + ($Matches[2] -replace '\\', '/')) }
@@ -545,6 +548,37 @@ function Step-OpenMvs {
     Banner 'OpenMVS done: workspace\output\model.obj'
 }
 
+# Browser apps (masker\, viewer\) are served from <app>\public\dist\bundle.js. Build it when it is
+# missing or older than the sources (needs Node.js/npm on the host; without npm only a warning).
+function Update-WebBuild([string]$App) {
+    $dir = Join-Path $RepoRoot $App
+    $bundle = Join-Path $dir 'public\dist\bundle.js'
+    $built = if (Test-Path $bundle) { (Get-Item $bundle).LastWriteTime } else { $null }
+    $sources = @(Get-ChildItem (Join-Path $dir 'src') -Recurse -File) + @(Get-ChildItem $dir -File |
+        Where-Object { $_.Name -in 'package.json', 'webpack.config.js', 'MANUAL.md' })
+    $newest = ($sources | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
+    if ($built -and $built -ge $newest) { return }
+    $why = if ($built) { 'sources changed since the last build' } else { 'not built yet' }
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+        if ($built) { Write-Host "[!] $App\public\dist\bundle.js is out of date ($why); install Node.js, then: cd $App; npm install; npm run build"; return }
+        throw "$App\public\dist\bundle.js not built and npm not found. Install Node.js, then: cd $App; npm install; npm run build"
+    }
+    Write-Host "[*] Building $App ($why)..."
+    Push-Location $dir
+    try {
+        if (-not (Test-Path 'node_modules')) { & npm install; if ($LASTEXITCODE -ne 0) { throw "npm install in $App failed" } }
+        & npm run build; if ($LASTEXITCODE -ne 0) { throw "npm run build in $App failed" }
+    } finally { Pop-Location }
+}
+
+# Run a named container in the foreground; a container left from an interrupted run (it would
+# hold the port) is removed first. -it so Ctrl+C reaches the server and the container stops.
+function Invoke-WebContainer([string]$Name, [string[]]$RunArgs) {
+    if (& docker ps -aq --filter "name=^$Name$") { & docker rm -f $Name | Out-Null }
+    $tty = if (-not [Console]::IsInputRedirected) { @('-it') } else { @() }
+    Invoke-Docker (@('run', '--rm', '--name', $Name) + $tty + $RunArgs)
+}
+
 function Step-Masks {
     # Mask UI: SAM 2 server (ultralytics container, GPU) + the browser app from masker/.
     # Draft masks live in workspace\masks_ui; Save in the UI writes them to the mask folder
@@ -554,26 +588,31 @@ function Step-Masks {
     $out = if ($MaskPath) { $MaskPath } else { 'workspace\masks' }
     $outInContainer = '/data/' + ($out.Trim('\', '/') -replace '\\', '/')
     $static = '/repo/masker/public'
-    if (-not (Test-Path (Join-Path $RepoRoot 'masker\public\dist\bundle.js'))) {
-        Write-Host '[!] masker\public\dist\bundle.js not built: cd masker; npm install; npm run build'
-        Write-Host '    (or use the dev server: cd masker; npm start -> http://localhost:3001)'
-    }
+    Update-WebBuild 'masker'
     New-Item -ItemType Directory -Force -Path (Join-Path $ws 'models'), (Join-Path $ws 'masks_ui') | Out-Null
     Banner "Mask UI (SAM 2, $MaskImage) -> http://localhost:$MaskPort"
     Write-Host "[i] Draft: workspace\masks_ui. Save writes to $out. Stop: Ctrl+C (or docker stop photogram-masks)."
-    # A container left from an interrupted run would hold the port.
-    if (& docker ps -aq --filter 'name=^photogram-masks$') { & docker rm -f photogram-masks | Out-Null }
-    # -it so Ctrl+C reaches the server and the container stops (without a TTY it keeps running).
-    $tty = if (-not [Console]::IsInputRedirected) { @('-it') } else { @() }
-    Invoke-Docker (@('run', '--rm', '--name', 'photogram-masks') + $tty + $GpuArgs + @('--shm-size=4g',
+    Invoke-WebContainer 'photogram-masks' ($GpuArgs + @('--shm-size=4g',
         '-p', "${MaskPort}:8765", '-v', "${Root}:/data", '-v', "${RepoRoot}:/repo:ro", '-w', '/data/workspace/models',
         $MaskImage, 'python3', '/repo/scripts/masks/mask_server.py', '--images', '/data/workspace/dense/images',
         '--work', '/data/workspace/masks_ui', '--out', $outInContainer, '--static', $static))
 }
 
+function Step-Viewer {
+    # 3D viewer / editor (viewer\): static files served by nginx. Models are opened from disk in the
+    # browser (Load: workspace\output\model.obj + .mtl + texture, or a saved .glb).
+    Update-WebBuild 'viewer'
+    Banner "Viewer -> http://localhost:$ViewerPort"
+    Write-Host '[i] Load: workspace\output\model.obj + model.mtl + texture (select together). Stop: Ctrl+C (or docker stop photogram-viewer).'
+    Write-Host '    Dev server with hot reload: cd viewer; npm start -> http://localhost:3000'
+    Invoke-WebContainer 'photogram-viewer' @('-p', "${ViewerPort}:80",
+        '-v', "$(Join-Path $RepoRoot 'viewer\public'):/usr/share/nginx/html:ro", $ViewerImage)
+}
+
 switch ($Command) {
     'setup'   { Step-Setup }
     'masks'   { Step-Masks }
+    'viewer'  { Step-Viewer }
     'gpu'     { Step-Gpu }
     'frames'  { Step-Frames }
     'colmap'  { Step-Colmap }

@@ -14,73 +14,75 @@ import {
 import { useMeasureBox } from "./hooks/useMeasureBox";
 
 import viewerCore from "../viewer/viewerCore";
+import { useI18n } from "../i18n";
 
 export function MeasureMenu() {
     const dims = useMeasureBox();
+    const { t } = useI18n();
 
     return (
         <Menu shadow="md" width={220}>
             <Menu.Target>
                 <Button variant="subtle" leftSection={<IconRuler size={16} />}>
-                    Measure
+                    {t("measure.menu")}
                 </Button>
             </Menu.Target>
 
             <Menu.Dropdown>
-                <Menu.Label>Measurement Tools</Menu.Label>
+                <Menu.Label>{t("measure.tools")}</Menu.Label>
 
                 <Menu.Item
                     leftSection={<IconRectangle size={14} />}
                     onClick={() => viewerCore.calibRectStart()}
                 >
-                    Calibrate by Rectangle...
+                    {t("measure.calibRect")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconBox size={14} />}
                     onClick={() => viewerCore.startMeasureBox()}
                 >
-                    Measure Box
+                    {t("measure.box")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconArrowsMove size={14} />}
                     onClick={() => viewerCore.setMeasureBoxMode("translate")}
                 >
-                    Move Box
+                    {t("measure.moveBox")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconRotateClockwise size={14} />}
                     onClick={() => viewerCore.setMeasureBoxMode("rotate")}
                 >
-                    Rotate Box
+                    {t("measure.rotateBox")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconResize size={14} />}
                     onClick={() => viewerCore.setMeasureBoxMode("scale")}
                 >
-                    Scale Box
+                    {t("measure.scaleBox")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconEye size={14} />}
                     onClick={() => viewerCore.toggleMeasureBoxGizmo()}
                 >
-                    Show / Hide Gizmo
+                    {t("measure.toggleGizmo")}
                 </Menu.Item>
 
                 <Menu.Item
                     leftSection={<IconAdjustmentsHorizontal size={14} />}
                     onClick={() => viewerCore.alignStart()}
                 >
-                    Fine Align...
+                    {t("measure.fineAlign")}
                 </Menu.Item>
 
-                <Menu.Label>View along box</Menu.Label>
+                <Menu.Label>{t("measure.viewAlong")}</Menu.Label>
                 <Group gap={4} px="xs" pb={6}>
-                    {[["top", "Top"], ["side", "Side"], ["front", "Front"], ["persp", "Persp"]].map(([v, label]) => (
+                    {[["top", t("view.top")], ["side", t("view.side")], ["front", t("view.front")], ["persp", t("view.persp")]].map(([v, label]) => (
                         <Button key={v} size="compact-xs" variant="default"
                             onClick={() => viewerCore.viewAlongMeasureBox(v)}>
                             {label}
@@ -95,7 +97,7 @@ export function MeasureMenu() {
                     leftSection={<IconX size={14} />}
                     onClick={() => viewerCore.cancelMeasureBox()}
                 >
-                    Cancel
+                    {t("common.cancel")}
                 </Menu.Item>
 
                 {dims && (
@@ -114,9 +116,9 @@ export function MeasureMenu() {
                         {/* Model is levelled (up = Y): length/width are the longer/shorter
                             horizontal box edges, height is the vertical one. */}
                         {[
-                            ["Length", dims.x >= dims.z ? "x" : "z"],
-                            ["Width", dims.x >= dims.z ? "z" : "x"],
-                            ["Height", "y"],
+                            [t("measure.length"), dims.x >= dims.z ? "x" : "z"],
+                            [t("measure.width"), dims.x >= dims.z ? "z" : "x"],
+                            [t("measure.height"), "y"],
                         ].map(([label, axis]) => (
                             <div
                             key={label}
@@ -127,7 +129,7 @@ export function MeasureMenu() {
                             }}
                             >
                             <span>{label} <span style={{ opacity: 0.5 }}>({axis.toUpperCase()})</span>:</span>
-                            <b>{dims[axis].toFixed(1)} mm</b>
+                            <b>{dims[axis].toFixed(1)} {t("unit.mm")}</b>
                             </div>
                         ))}
                         </div>

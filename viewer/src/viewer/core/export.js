@@ -65,7 +65,7 @@ function encode(root, format) {
 // Ask where to save first (needs the click's user gesture), then encode and write.
 export async function saveModelAs({ format = "glb", units = "m", fileName = "model" } = {}) {
     const model = getCurrentModel();
-    if (!model) throw new Error("No model to save");
+    if (!model) throw Object.assign(new Error("No model to save"), { code: "noModel" });  // the UI shows its own text for this code
     const f = SAVE_FORMATS[format];
     if (!f) throw new Error("Unknown format " + format);
     if ((units === "m" || units === "mm") && !isCalibrated()) units = "model";

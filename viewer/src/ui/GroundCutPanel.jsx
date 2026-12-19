@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Paper, Slider, Group, Button, Text } from "@mantine/core";
 
 import viewerCore, { viewerEvents } from "../viewer/viewerCore";
+import { useI18n } from "../i18n";
 
 /**
  * Operator control for the ground cut: the model is already levelled (ground at y = 0);
@@ -9,6 +10,7 @@ import viewerCore, { viewerEvents } from "../viewer/viewerCore";
  * The value is shown in % of the object height (scene units are arbitrary before Calibrate).
  */
 export function GroundCutPanel() {
+    const { t } = useI18n();
     const [info, setInfo] = useState(null);
     const [cutY, setCutY] = useState(0);
     const [error, setError] = useState(null);
@@ -37,7 +39,7 @@ export function GroundCutPanel() {
     if (!info) {
         return (
             <Paper shadow="md" p="sm" radius="md" withBorder style={box}>
-                <Text size="sm" c="red">{error}</Text>
+                <Text size="sm" c="red">{error === "noGroundPlane" ? t("ground.noGroundPlane") : error}</Text>
             </Paper>
         );
     }
@@ -46,11 +48,9 @@ export function GroundCutPanel() {
 
     return (
         <Paper shadow="md" p="md" radius="md" withBorder style={box}>
-            <Text size="sm" fw={600}>Cut Ground</Text>
+            <Text size="sm" fw={600}>{t("ground.title")}</Text>
             <Text size="xs" c="dimmed" mb="xs">
-                Everything below the orange plane will be removed. Lower it until the tyres
-                (or the hull bottom) are intact. Height: {pct(cutY)} of the object
-                (suggested {pct(info.suggested)}).
+                {t("ground.hint", { h: pct(cutY), s: pct(info.suggested) })}
             </Text>
             <Slider
                 min={info.min}
@@ -59,20 +59,20 @@ export function GroundCutPanel() {
                 value={cutY}
                 label={pct}
                 onChange={(v) => { setCutY(v); viewerCore.groundCutPreview(v); }}
-                marks={[{ value: 0, label: "ground" }, { value: info.suggested, label: "auto" }]}
+                marks={[{ value: 0, label: t("ground.markGround") }, { value: info.suggested, label: t("ground.markAuto") }]}
                 mb="lg"
             />
             <Group justify="space-between">
                 <Button variant="subtle" size="xs"
                     onClick={() => { setCutY(info.suggested); viewerCore.groundCutPreview(info.suggested); }}>
-                    Reset to auto
+                    {t("ground.resetAuto")}
                 </Button>
                 <Group gap="xs">
                     <Button variant="default" size="xs" onClick={() => viewerCore.groundCutCancel()}>
-                        Cancel
+                        {t("common.cancel")}
                     </Button>
                     <Button size="xs" onClick={() => viewerCore.groundCutApply(cutY)}>
-                        Apply
+                        {t("common.apply")}
                     </Button>
                 </Group>
             </Group>

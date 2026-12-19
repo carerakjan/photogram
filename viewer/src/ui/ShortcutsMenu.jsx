@@ -1,32 +1,34 @@
 import React from "react";
 import { Menu, Button, Text, Group, Kbd } from "@mantine/core";
 import { IconKeyboard } from "@tabler/icons-react";
+import { useI18n } from "../i18n";
 
 export function ShortcutsMenu() {
+  const { t } = useI18n();
   return (
     <Menu shadow="md" width={360} position="bottom-start">
       {/* BUTTON */}
       <Menu.Target>
         <Button variant="subtle" leftSection={<IconKeyboard size={16} />}>
-          Shortcuts
+          {t("shortcuts.title")}
         </Button>
       </Menu.Target>
 
       {/* MENU CONTENT WITH SCROLL */}
       <Menu.Dropdown>
-          <Menu.Label>History (all model edits)</Menu.Label>
-          <ShortcutRow label="Undo" keys={["Ctrl", "Z"]} />
-          <ShortcutRow label="Redo" keys={["Ctrl", "Shift", "Z"]} />
-          <ShortcutRow label="Redo" keys={["Ctrl", "Y"]} />
+          <Menu.Label>{t("shortcuts.history")}</Menu.Label>
+          <ShortcutRow label={t("shortcuts.undo")} keys={["Ctrl", "Z"]} />
+          <ShortcutRow label={t("shortcuts.redo")} keys={["Ctrl", "Shift", "Z"]} />
+          <ShortcutRow label={t("shortcuts.redo")} keys={["Ctrl", "Y"]} />
 
-          <Menu.Label>Transform / Measure / Crop </Menu.Label>
-          <ShortcutRow label="Move (X/Y)" keys={["↑", "↓", "←", "→"]} />
-          <ShortcutRow label="Move (Z)" keys={["Ctrl", "↑ / ↓"]} />
-          <ShortcutRow label="Rotate (X/Y)" keys={["↑", "↓", "←", "→"]} />
-          <ShortcutRow label="Rotate (Z)" keys={["Ctrl", "↑ / ↓"]} />
-          <ShortcutRow label="Scale (X/Y)" keys={["↑", "↓", "←", "→"]} />
-          <ShortcutRow label="Scale (Z)" keys={["Ctrl", "↑ / ↓"]} />
-          <ShortcutRow label="Fine adjustments" keys={["Shift"]} />
+          <Menu.Label>{t("shortcuts.tools")}</Menu.Label>
+          <ShortcutRow label={t("shortcuts.moveXY")} keys={["↑", "↓", "←", "→"]} />
+          <ShortcutRow label={t("shortcuts.moveZ")} keys={["Ctrl", "↑ / ↓"]} />
+          <ShortcutRow label={t("shortcuts.rotateXY")} keys={["↑", "↓", "←", "→"]} />
+          <ShortcutRow label={t("shortcuts.rotateZ")} keys={["Ctrl", "↑ / ↓"]} />
+          <ShortcutRow label={t("shortcuts.scaleXY")} keys={["↑", "↓", "←", "→"]} />
+          <ShortcutRow label={t("shortcuts.scaleZ")} keys={["Ctrl", "↑ / ↓"]} />
+          <ShortcutRow label={t("shortcuts.fine")} keys={["Shift"]} />
       </Menu.Dropdown>
     </Menu>
   );

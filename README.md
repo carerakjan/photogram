@@ -148,6 +148,8 @@ cd D:\colmap_project_with_viewer_final\colmap_project   # або де лежит
 .\photogram.ps1 colmap -Cpu                    # COLMAP без GPU
 .\photogram.ps1 txt                            # опційно: BIN -> TXT
 .\photogram.ps1 openmvs                        # OpenMVS (-SkipRefine, -DenseResLevel 2 ...)
+.\photogram.ps1 masks                          # UI масок SAM 2 у браузері: http://localhost:8765
+.\photogram.ps1 viewer                         # вʼювер / редактор моделі: http://localhost:8080
 Get-Help .\photogram.ps1 -Detailed             # усі параметри
 ```
 
@@ -161,7 +163,7 @@ Get-Help .\photogram.ps1 -Detailed             # усі параметри
 .\photogram.ps1 colmap -Mapper global -NoQuadraticOverlap -LoopClosure -LoopRef firstpass -RunTag object
 #    -> подивіться QA наприкінці (workspace\qa_colmap.json). Попередження про стрибки = не йти в OpenMVS.
 
-# 3. Маски SAM 2 (точки на workspace\dense\images\frame_00001.jpg, див. «Маски об'єкта»)
+# 3. Маски SAM 2: .\photogram.ps1 masks -> http://localhost:8765 (інструкція: masker\MANUAL.md)
 
 # 4. OpenMVS з масками. Для 4K-кадрів: -DenseResLevel 2 -RefineResLevel 3
 .\photogram.ps1 openmvs -MaskPath workspace\masks -RunTag object
@@ -196,8 +198,10 @@ MASK_PATH=workspace/masks bash scripts/4_run_openmvs.sh
 |---|---|---|---|
 | кадри | `.\photogram.ps1 frames <відео>` | `scripts/1_extract_frames.sh <відео>` | ffmpeg / ffprobe (хост або `FFMPEG_IMAGE`) |
 | COLMAP | `.\photogram.ps1 colmap` | `scripts/2_run_colmap.sh` | `colmap/colmap` (`COLMAP_IMAGE`) + Node.js на хості (QA, фільтр пар, петля) |
-| маски | `docker run … sam2_video_masks.py` (див. крок 4) | те саме | `ultralytics/ultralytics` |
+| маски (UI) | `.\photogram.ps1 masks` | `scripts/mask_ui.sh` | `ultralytics/ultralytics` (`MASK_IMAGE`) + Node.js на хості для збірки UI |
+| маски (CLI) | `docker run … sam2_video_masks.py` (див. крок 4) | те саме | `ultralytics/ultralytics` |
 | OpenMVS | `.\photogram.ps1 openmvs` | `scripts/4_run_openmvs.sh` | `openmvs:cuda` / `openmvs:stable` (`OPENMVS_IMAGE`) |
+| вʼювер | `.\photogram.ps1 viewer` | `scripts/run_viewer.sh` | `nginx:alpine` (`VIEWER_IMAGE`) + Node.js на хості для збірки |
 
 ### Кадри — `frames` / `1_extract_frames.sh`
 
@@ -248,6 +252,19 @@ MASK_PATH=workspace/masks bash scripts/4_run_openmvs.sh
 | `SAVE_RUN` | `-NoSaveRun` | `1` | копіювати результат кроку в `workspace/runs/` (див. «Архів прогонів») |
 | `RUN_TAG` | `-RunTag` | — | мітка в назві папки прогону, напр. назва об'єкта (`kuga`, `truck`) |
 | `PROJECT_DIR` | `-ProjectDir` | порожньо | тека з даними, якщо вона окремо від коду (усі кроки) |
+
+### UI масок і вʼювер — `masks` / `viewer`
+
+Обидва — застосунки в браузері (React + Mantine, українська за замовчуванням, перемикач UA / EN).
+Перед запуском скрипт сам збирає `<app>/public/dist/bundle.js` (`npm install` + `npm run build`),
+якщо збірки немає або вихідні файли новіші. Зупинка: Ctrl+C.
+
+| bash (змінна) | PowerShell | За замовч. | Опис |
+|---|---|---|---|
+| `MASK_IMAGE` | `-MaskImage` | `ultralytics/ultralytics:latest` | образ сервера масок (SAM 2, GPU) |
+| `MASK_PORT` | `-MaskPort` | `8765` | UI масок: http://localhost:8765. Чернетка: `workspace/masks_ui`; «Зберегти» пише в `MASK_PATH` (`workspace/masks`) |
+| `VIEWER_IMAGE` | `-ViewerImage` | `nginx:alpine` | образ вебсервера вʼювера |
+| `VIEWER_PORT` | `-ViewerPort` | `8080` | вʼювер: http://localhost:8080 |
 
 ### Маски SAM 2 — `scripts/masks/sam2_video_masks.py` (у контейнері `ultralytics/ultralytics`)
 
@@ -395,15 +412,13 @@ docker compose up viewer        # http://localhost:8080
 
 ## 🌐 Вʼювер (React + Three.js)
 
-```bash
-cd viewer
-npm install
-npm start            # dev-сервер: http://localhost:3000
-npm run build        # збірка в viewer/public/dist
+```powershell
+.\photogram.ps1 viewer      # http://localhost:8080 (bash: scripts/run_viewer.sh); збирає вʼювер, якщо треба
 ```
 
-Після `npm run build` можна віддати збірку через nginx: `docker compose up viewer` → http://localhost:8080,
-або `bash scripts/run_viewer.sh` → http://localhost:8000. У вʼювері відкриваєте `workspace/output/model.obj`
+Розробка з гарячим перезавантаженням: `cd viewer; npm install; npm start` → http://localhost:3000.
+Тексти інтерфейсу: `viewer/src/i18n/translations.json` (ua, en), керування: `npm run i18n -- list | get | set | rm | rename | check`
+(так само, як у `masker/`). У вʼювері відкриваєте `workspace/output/model.obj`
 (з `.mtl` і текстурою). Модель автоматично стає «на землю» (якщо знайдено опорну площину).
 
 ### Порядок вимірювання габаритів

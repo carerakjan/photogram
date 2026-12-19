@@ -21,7 +21,7 @@
 
 ## Середовище
 - Windows 11 + Docker Desktop (WSL2) + NVIDIA GPU (CUDA у контейнерах). На Linux те саме.
-- Точка входу на Windows: `photogram.ps1` (`setup | gpu | frames | colmap | txt | openmvs | all`).
+- Точка входу на Windows: `photogram.ps1` (`setup | gpu | frames | colmap | txt | masks | openmvs | viewer | all`).
   Якщо репозиторій лежить у WSL (`\\wsl$\...`), скрипт передає команду bash-скриптам там.
 - Bash: `scripts/0_build_docker_images.sh` … `4_run_openmvs.sh`, `run_all.sh`;
   спільні налаштування в `scripts/lib/common.sh`. Усі параметри: таблиця в `README.md`.

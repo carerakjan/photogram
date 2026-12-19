@@ -1,7 +1,7 @@
 // src/ui/Toolbar.jsx
 
 import React, { useState, useEffect } from "react";
-import { Group, Button, Menu, Divider, Image, ActionIcon, Tooltip, useMantineColorScheme } from "@mantine/core";
+import { Group, Button, Menu, Divider, Image, ActionIcon, Tooltip, SegmentedControl, useMantineColorScheme } from "@mantine/core";
 import {
   IconArrowsMove,
   IconRotateClockwise,
@@ -26,8 +26,10 @@ import { SaveAsModal } from "./SaveAsModal";
 
 
 import viewerCore from "../viewer/viewerCore";
+import { LANGS, useI18n } from "../i18n";
 
 export default function Toolbar() {
+  const { t, lang, setLang } = useI18n();
   const [rotationStep, setRotationStep] = useState(1);
   const [gridVisible, setGridVisible] = useState(viewerCore.getGridState());
   const [axesVisible, setAxesVisible] = useState(viewerCore.getAxesState());
@@ -72,7 +74,7 @@ export default function Toolbar() {
           variant="outline"
           component="label"
         >
-          Load
+          {t("toolbar.load")}
           <input
             type="file"
             accept=".glb,.gltf,.obj,.ply,.mtl,.jpg,.jpeg,.png"
@@ -90,24 +92,24 @@ export default function Toolbar() {
         <Menu shadow="md" width={200}>
           <Menu.Target>
             <Button variant="subtle" leftSection={<IconBox size={16} />}>
-              Transform
+              {t("toolbar.transform")}
             </Button>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Label>Transformation Tools</Menu.Label>
+            <Menu.Label>{t("toolbar.transformTools")}</Menu.Label>
             <Menu.Item leftSection={<IconArrowsMove size={14} />}
               onClick={() => viewerCore.transformTranslate()}>
-              Move
+              {t("toolbar.move")}
             </Menu.Item>
 
             <Menu.Item leftSection={<IconRotateClockwise size={14} />}
               onClick={() => viewerCore.transformRotate()}>
-              Rotate
+              {t("toolbar.rotate")}
             </Menu.Item>
 
             <Menu.Item leftSection={<IconResize size={14} />}
               onClick={() => viewerCore.transformScale()}>
-              Scale
+              {t("toolbar.scale")}
             </Menu.Item>
 
             <Divider />
@@ -117,7 +119,7 @@ export default function Toolbar() {
               color="red"
               onClick={() => viewerCore.transformOff()}
             >
-              Hide Gizmo
+              {t("toolbar.hideGizmo")}
             </Menu.Item>
           </Menu.Dropdown>
         </Menu>
@@ -143,7 +145,7 @@ export default function Toolbar() {
                 setGridVisible(v);
             }}
           >
-          Grid
+          {t("toolbar.grid")}
         </Button>
 
         <Button 
@@ -154,7 +156,7 @@ export default function Toolbar() {
               setAxesVisible(v);
           }}
         >
-          Axes
+          {t("toolbar.axes")}
         </Button>
 
         {/* SAVE AS ------------------------------------------------------- */}
@@ -163,11 +165,17 @@ export default function Toolbar() {
           leftSection={<IconDownload size={16} />}
           onClick={() => setSaveOpen(true)}
         >
-          Save As…
+          {t("toolbar.saveAs")}
         </Button>
 
+        {/* LANGUAGE ------------------------------------------------------ */}
+        <Tooltip label={t("toolbar.language")}>
+          <SegmentedControl size="xs" value={lang} onChange={setLang}
+                            data={LANGS.map((l) => ({ value: l, label: l.toUpperCase() }))} />
+        </Tooltip>
+
         {/* THEME --------------------------------------------------------- */}
-        <Tooltip label={dark ? "Light theme (dark objects)" : "Dark theme"}>
+        <Tooltip label={dark ? t("toolbar.themeLight") : t("toolbar.themeDark")}>
           <ActionIcon
             variant="default"
             size="lg"
